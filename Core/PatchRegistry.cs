@@ -1,6 +1,6 @@
-using JacksonPerks.RightClickVanillaDrop;
+using ProbablyMouseTweaks.RightClickVanillaDrop;
 
-namespace JacksonPerks.Core
+namespace ProbablyMouseTweaks.Core
 {
     internal static class PatchRegistry
     {

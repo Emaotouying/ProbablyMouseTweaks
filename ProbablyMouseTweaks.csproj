@@ -5,8 +5,8 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <AssemblyName>JacksonPerks</AssemblyName>
-    <RootNamespace>JacksonPerks</RootNamespace>
+    <AssemblyName>ProbablyMouseTweaks</AssemblyName>
+    <RootNamespace>ProbablyMouseTweaks</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>

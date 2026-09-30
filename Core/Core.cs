@@ -1,10 +1,10 @@
 using System;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(JacksonPerks.Core.Core), "JacksonPerks", "1.1.0", "Jackson")]
+[assembly: MelonInfo(typeof(ProbablyMouseTweaks.Core.Core), "ProbablyMouseTweaks", "1.1.0", "Jackson")]
 [assembly: MelonGame]
 
-namespace JacksonPerks.Core
+namespace ProbablyMouseTweaks.Core
 {
     internal class Core : MelonMod
     {

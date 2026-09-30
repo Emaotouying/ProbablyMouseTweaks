@@ -1,13 +1,13 @@
 using System;
 using Il2Cpp;
-using JacksonPerks.Core;
+using ProbablyMouseTweaks.Core;
 using UnityEngine;
 
-namespace JacksonPerks.RightClickVanillaDrop
+namespace ProbablyMouseTweaks.RightClickVanillaDrop
 {
     internal static class Registration
     {
-        internal const string BuildId = "quick-apply-native-20260930-1";
+        internal const string BuildId = "quick-apply-native-20260930-2";
 
         public static void Register()
         {
@@ -93,6 +93,7 @@ namespace JacksonPerks.RightClickVanillaDrop
             }
 
             LogMsg.Out("[QUICK-APPLY] begin f=" + Time.frameCount + " " + pair);
+            UndoNativeFlip(source);
             bool oldLock = source.validateLock;
             source.validateLock = true;
             try
@@ -144,6 +145,26 @@ namespace JacksonPerks.RightClickVanillaDrop
             {
                 LogMsg.Out("[QUICK-APPLY] visual refresh error: " + pair + " " + ex);
             }
+        }
+
+        // The native right-click handler mirrors the held item earlier in the same
+        // frame (ItemMouseDragHandler.OnEventPress -> FlipX/FlipY). When we run our own
+        // apply action instead, cancel that mirror so the item stays un-flipped.
+        // FlipX/FlipY are involutions: calling the same one again restores the state.
+        // The axis is stable across flips: FlipX leaves tempShape.orientation alone,
+        // FlipY adds 2 (mod 4), so orientation bit 0 still tells which one fired.
+        private static void UndoNativeFlip(GameItemElement source)
+        {
+            var opt = EmporiumOption.Instance;
+            if (opt == null || opt.swapDragRotateFlip)
+                return; // rotate mode: right-click rotates, nothing to un-flip.
+            if (!IsLive(source) || source.tempShape == null)
+                return;
+
+            if ((source.tempShape.orientation & 1) != 0)
+                source.FlipY();
+            else
+                source.FlipX();
         }
 
         private static bool IsLive(GameItemElement item) =>
