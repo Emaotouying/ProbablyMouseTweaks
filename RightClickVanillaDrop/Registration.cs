@@ -1,74 +1,183 @@
 using System;
-using UnityEngine;
-using JacksonPerks.Core;
-using JacksonPerks.Patches;
 using Il2Cpp;
+using JacksonPerks.Core;
+using UnityEngine;
 
 namespace JacksonPerks.RightClickVanillaDrop
 {
     internal static class Registration
     {
+        internal const string BuildId = "quick-apply-native-20260930-1";
+
         public static void Register()
         {
-            Lifecycle.AddFrameCheck(RightClickVanillaDrop.OnFrameCheck);
+            RightClickVanillaDrop.Reset();
+            LogMsg.Out("[QUICK-APPLY] " + BuildId + " (typed APIs, no Harmony)");
         }
+
+        public static void LateUpdate() => RightClickVanillaDrop.OnFrameCheck();
+        public static void Reset() => RightClickVanillaDrop.Reset();
     }
 
     internal static class RightClickVanillaDrop
     {
-        private static bool _lastRightWasDown = false;
-        private static int _ourStartDragAttemptsLeft = 0;
+        private static int _lastTriggerFrame = -1;
+        private static GameItemElement _observedSource;
+        private static int _observeUntilFrame = -1;
+
+        internal static void Reset()
+        {
+            _lastTriggerFrame = -1;
+            _observedSource = null;
+            _observeUntilFrame = -1;
+        }
 
         internal static void OnFrameCheck()
         {
             try
             {
-                ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-                if (drag == null) return;
+                ObserveDrag();
+                if (!Application.isFocused || !Input.GetMouseButton(0) ||
+                    !Input.GetMouseButtonDown(1) || _lastTriggerFrame == Time.frameCount)
+                    return;
 
-                int curFrame = Time.frameCount;
+                _lastTriggerFrame = Time.frameCount;
+                var drag = ItemMouseDragHandler.current;
+                var manager = ItemBehaviourManager.current;
+                if (drag == null || !drag.isActiveAndEnabled || !drag.IsDraggingItem ||
+                    manager == null || RenderHandler.current == null)
+                    return;
 
-                if (_ourStartDragAttemptsLeft > 0)
-                {
-                    try
-                    {
-                        bool isNow = drag.IsDraggingItem;
-                        if (isNow)
-                        {
-                            Console.WriteLine("[VC-DROP] 重试 " + _ourStartDragAttemptsLeft + "#: 已经在拖拽中，停止重试");
-                            _ourStartDragAttemptsLeft = 0;
-                        }
-                        else
-                        {
-                            Console.WriteLine("[VC-DROP] 重试 " + _ourStartDragAttemptsLeft + "#: 手动StartDrag()");
-                            drag.StartDrag();
-                            bool after = drag.IsDraggingItem;
-                            Console.WriteLine("[VC-DROP] 重试 " + _ourStartDragAttemptsLeft + "#: 后IsDragging=" + after);
-                            if (after) _ourStartDragAttemptsLeft = 0;
-                        }
-                    }
-                    catch (Exception ex) { Console.WriteLine("[VC-DROP] 重试手动StartDrag ERR: " + ex.Message); }
-                    if (_ourStartDragAttemptsLeft > 0) _ourStartDragAttemptsLeft--;
-                }
+                // The displayed item IS the GameItem; it has no nested Item property.
+                GameItemElement source = drag.currentItem;
+                if (!IsLive(source) || source.validateLock || source.fakeBackground == null)
+                    return;
 
-                bool leftDown = Input.GetMouseButton(0);
-                bool rightNow = Input.GetMouseButton(1);
-                bool rightJust = rightNow && !_lastRightWasDown;
-                _lastRightWasDown = rightNow;
-                if (!rightJust || !leftDown) return;
+                // Same raycast and ignored node as native Drag(), refreshed on this click.
+                Vector3 mouse = Input.mousePosition;
+                GameItem target = RenderHandler.RaycastElement<GameItem>(
+                    new Vector2(mouse.x, mouse.y), source.fakeBackground);
+                if (target == null || target.Pointer == source.Pointer)
+                    return;
 
-                if (!drag.IsDraggingItem) return;
+                GameItemElement targetElement = target.TryCast<GameItemElement>();
+                if (targetElement != null && !IsLive(targetElement))
+                    return;
 
-                Console.WriteLine("[VC-DROP] 左键按住+右键按下+正在拖物品 (f=" + curFrame + ")");
-                try
-                {
-                    _ourStartDragAttemptsLeft = 3;
-                    drag.EndDrag();
-                    Console.WriteLine("[VC-DROP]   调EndDrag()完成，接下来3帧自动重试StartDrag");
-                }
-                catch (Exception ex) { Console.WriteLine("[VC-DROP] EndDrag ERR: " + ex.Message); }
+                Apply(drag, manager, source, target, targetElement);
             }
-            catch (Exception ex) { Console.WriteLine("[VC-DROP] OnFrameCheck ERR: " + ex.Message); }
+            catch (Exception ex)
+            {
+                LogMsg.Out("[QUICK-APPLY] input/target error: " + ex);
+            }
+        }
+
+        private static void Apply(ItemMouseDragHandler drag, ItemBehaviourManager manager,
+            GameItemElement source, GameItem target, GameItemElement targetElement)
+        {
+            string pair = source.identifier + "#" + source.uniqueId +
+                " -> " + target.identifier + "#" + target.uniqueId;
+            try
+            {
+                // Native EndDrag checks the item-wide rules, NOT manager.MayTarget.
+                if (!source.MayTarget(target) || !source.CanTarget(target))
+                {
+                    LogMsg.Out("[QUICK-APPLY] rejected: " + pair);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogMsg.Out("[QUICK-APPLY] validation error: " + pair + " " + ex);
+                return;
+            }
+
+            LogMsg.Out("[QUICK-APPLY] begin f=" + Time.frameCount + " " + pair);
+            bool oldLock = source.validateLock;
+            source.validateLock = true;
+            try
+            {
+                // Preserve the native two-stage business dispatch, without its drag teardown.
+                manager.Target(source, target);
+                if (IsLive(source) && (targetElement == null || IsLive(targetElement)) &&
+                    source.MayTarget(target) && source.CanTarget(target))
+                    source.Target(target);
+
+                if (IsLive(targetElement))
+                    targetElement.Validate();
+            }
+            catch (Exception ex)
+            {
+                // An action may have partly succeeded. Never swap or retry it.
+                LogMsg.Out("[QUICK-APPLY] action error (not retried): " + pair + " " + ex);
+            }
+            finally
+            {
+                source.validateLock = oldLock;
+            }
+
+            try
+            {
+                if (!IsLive(source))
+                {
+                    // Native OnEventUpdate handles a destroyed drag source.
+                    LogMsg.Out("[QUICK-APPLY] source consumed: " + pair);
+                    return;
+                }
+
+                // ValidateSelect resets fakeMiddle. Refresh only sprites and picked-up counts.
+                source.ValidatePartialSprite();
+                source.HandleInnateModSprite();
+                SpriteAnimationHelper.SyncSpriteAnimation(source);
+                if (drag.IsDraggingItem && drag.currentItem != null &&
+                    drag.currentItem.Pointer == source.Pointer)
+                {
+                    drag.maxRemove = source.MaxNumRemove();
+                    drag.currentRemove = Math.Max(0, Math.Min(drag.currentRemove, drag.maxRemove));
+                    source.UpdateFakeReal(drag.currentRemove);
+                    _observedSource = source;
+                    _observeUntilFrame = Time.frameCount + 10;
+                    ObserveDrag();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogMsg.Out("[QUICK-APPLY] visual refresh error: " + pair + " " + ex);
+            }
+        }
+
+        private static bool IsLive(GameItemElement item) =>
+            item != null && !item.IsDestroyed();
+
+        private static void ObserveDrag()
+        {
+            if (_observedSource == null)
+                return;
+
+            if (Time.frameCount > _observeUntilFrame || !Input.GetMouseButton(0) ||
+                !IsLive(_observedSource))
+            {
+                _observedSource = null;
+                return;
+            }
+
+            var drag = ItemMouseDragHandler.current;
+            var middle = _observedSource.fakeMiddle;
+            if (drag == null || middle == null)
+            {
+                _observedSource = null;
+                return;
+            }
+
+            var rect = middle.rectTransform;
+            var parent = rect.parent;
+            bool same = drag.currentItem != null &&
+                drag.currentItem.Pointer == _observedSource.Pointer;
+            LogMsg.Out("[QUICK-APPLY] trace f=" + Time.frameCount +
+                " id=" + _observedSource.uniqueId + " dragging=" + drag.IsDraggingItem +
+                " same=" + same + " node=" + middle.GetInstanceID() +
+                " parent=" + (parent != null ? parent.GetInstanceID() : 0) +
+                " world=" + rect.position + " active=" + middle.gameObject.activeInHierarchy);
         }
     }
 }

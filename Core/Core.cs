@@ -1,7 +1,7 @@
 using System;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(JacksonPerks.Core.Core), "JacksonPerks", "1.0.0", "Jackson")]
+[assembly: MelonInfo(typeof(JacksonPerks.Core.Core), "JacksonPerks", "1.1.0", "Jackson")]
 [assembly: MelonGame]
 
 namespace JacksonPerks.Core
@@ -10,24 +10,24 @@ namespace JacksonPerks.Core
     {
         public override void OnInitializeMelon()
         {
-            Console.WriteLine("[JACKSON-PERKS] ===== OnInitializeMelon 进入 =====");
             try
             {
-                LogMsg.Out("Mod 初始化开始");
+                PatchRegistry.RegisterAll();
             }
-            catch (Exception ex) { Console.WriteLine("[JACKSON-PERKS] LogMsg ERR: " + ex); }
-            try
+            catch (Exception ex)
             {
-                PatchRegistry.ApplyAll((HarmonyLib.Harmony)this.HarmonyInstance);
+                LogMsg.Out("Initialization error: " + ex);
             }
-            catch (Exception ex) { Console.WriteLine("[JACKSON-PERKS] ApplyAll ERR: " + ex); }
-            try
-            {
-                LogMsg.Out("Mod 初始化完成");
-            }
-            catch (Exception ex) { Console.WriteLine("[JACKSON-PERKS] LogMsg2 ERR: " + ex); }
-            Console.WriteLine("[JACKSON-PERKS] ===== OnInitializeMelon 离开 =====");
         }
+
+        public override void OnLateUpdate() => RightClickVanillaDrop.Registration.LateUpdate();
+
+        public override void OnSceneWasLoaded(int buildIndex, string sceneName) =>
+            RightClickVanillaDrop.Registration.Reset();
+
+        public override void OnSceneWasUnloaded(int buildIndex, string sceneName) =>
+            RightClickVanillaDrop.Registration.Reset();
+
+        public override void OnDeinitializeMelon() => RightClickVanillaDrop.Registration.Reset();
     }
 }
-
