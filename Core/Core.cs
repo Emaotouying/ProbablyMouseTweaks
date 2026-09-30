@@ -22,8 +22,6 @@ namespace ProbablyMouseTweaks.Core
             }
         }
 
-        public override void OnLateUpdate() => RightClickVanillaDrop.Registration.LateUpdate();
-
         public override void OnSceneWasLoaded(int buildIndex, string sceneName) =>
             RightClickVanillaDrop.Registration.Reset();
 
