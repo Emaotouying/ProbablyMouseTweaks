@@ -1,0 +1,9 @@
+右键快捷应用_AI提示词.md
+右键快捷应用_实现指南.md
+.trae/
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
