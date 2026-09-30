@@ -1,4 +1,5 @@
 using System;
+using HarmonyLib;
 using MelonLoader;
 
 [assembly: MelonInfo(typeof(ProbablyMouseTweaks.Core.Core), "ProbablyMouseTweaks", "1.1.0", "Jackson")]
@@ -13,6 +14,7 @@ namespace ProbablyMouseTweaks.Core
             try
             {
                 PatchRegistry.RegisterAll();
+                HarmonyLib.Harmony.CreateAndPatchAll(typeof(Core).Assembly);
             }
             catch (Exception ex)
             {

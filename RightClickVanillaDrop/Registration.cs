@@ -1,4 +1,5 @@
 using System;
+using HarmonyLib;
 using Il2Cpp;
 using ProbablyMouseTweaks.Core;
 using UnityEngine;
@@ -7,16 +8,31 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
 {
     internal static class Registration
     {
-        internal const string BuildId = "quick-apply-native-20260930-2";
+        internal const string BuildId = "quick-apply-hook-20260930-1";
 
         public static void Register()
         {
             RightClickVanillaDrop.Reset();
-            LogMsg.Out("[QUICK-APPLY] " + BuildId + " (typed APIs, no Harmony)");
+            LogMsg.Out("[QUICK-APPLY] " + BuildId + " (Harmony Postfix on OnEventPress)");
         }
 
-        public static void LateUpdate() => RightClickVanillaDrop.OnFrameCheck();
+        public static void LateUpdate() => RightClickVanillaDrop.ObserveDrag();
         public static void Reset() => RightClickVanillaDrop.Reset();
+    }
+
+    // 事件触发：把游戏原生「按键按下」事件接到业务逻辑上。
+    // InputActionManager 检测到按键时会调用 ItemMouseDragHandler.OnEventPress，
+    // 我们在其 Postfix（原生逻辑执行完后）检测右键，触发快捷应用。
+    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.OnEventPress))]
+    internal static class RightClickPressHook
+    {
+        private static void Postfix()
+        {
+            // 仅在「左键拖拽中 + 右键刚按下」时触发
+            if (!Input.GetMouseButton(0) || !Input.GetMouseButtonDown(1))
+                return;
+            RightClickVanillaDrop.TryApply();
+        }
     }
 
     internal static class RightClickVanillaDrop
@@ -32,13 +48,12 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             _observeUntilFrame = -1;
         }
 
-        internal static void OnFrameCheck()
+        // 事件入口：右键按下时执行（由 RightClickPressHook 调用）
+        internal static void TryApply()
         {
             try
             {
-                ObserveDrag();
-                if (!Application.isFocused || !Input.GetMouseButton(0) ||
-                    !Input.GetMouseButtonDown(1) || _lastTriggerFrame == Time.frameCount)
+                if (!Application.isFocused || _lastTriggerFrame == Time.frameCount)
                     return;
 
                 _lastTriggerFrame = Time.frameCount;
@@ -170,7 +185,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         private static bool IsLive(GameItemElement item) =>
             item != null && !item.IsDestroyed();
 
-        private static void ObserveDrag()
+        internal static void ObserveDrag()
         {
             if (_observedSource == null)
                 return;

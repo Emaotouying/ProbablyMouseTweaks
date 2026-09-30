@@ -24,6 +24,10 @@
       <HintPath>$(MelonLoaderNet6Dir)\MelonLoader.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(MelonLoaderNet6Dir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Il2CppInterop.Common">
       <HintPath>$(MelonLoaderNet6Dir)\Il2CppInterop.Common.dll</HintPath>
       <Private>false</Private>
