@@ -38,6 +38,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             try
             {
                 manager.Target(source, target);
+                source.Target(target);
             }
             catch (Exception ex)
             {
