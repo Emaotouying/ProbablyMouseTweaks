@@ -62,6 +62,21 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
                 List<GameItemElement> sources = ResolveSources(drag);
                 List<GameItem> targets = ResolveTargets(sources);
 
+                // 特判：「拖拽对象」与「右键对象」都是机器时，把电池从两边列表中排除。
+                //
+                // 原因：电池之间互相生效会触发 bug。原生流程换电池前会先过
+                //       PowerHelper.MayBatterySwap 校验（private static，无法调用），
+                //       而我们走的是 manager.Target(...) 业务直调，绕过了那道闸门。
+                //       因此这里直接从源头排除电池，避免该交互发生；
+                //       即便将来仍出现问题，也不应退化成"互换电池"这种兜底。
+                GameItem dragged = sources.Count > 0 ? sources[0] : null;
+                GameItem hit = targets.Count > 0 ? targets[0] : null;
+                if (MachineItemProvider.IsMachine(dragged) && MachineItemProvider.IsMachine(hit))
+                {
+                    RemoveBatteries(sources);
+                    RemoveBatteries(targets);
+                }
+
                 ApplyAll(sources, targets);
             }
             catch (Exception ex)
@@ -159,6 +174,26 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
 
             Apply(service, source, dragged);
             RefreshDraggedVisual(dragged);
+        }
+
+        // 电池（电源物品）的判定标签。
+        //
+        // 实测（2026-10-01）：能量电池 identifier=energy_credit、itemTypes=ENERGY_CELL，
+        // 标签含 power_source_item / ENERGY_CELL / power_source_item_energy 等。
+        // 这里取 **power_source_item** —— 它是通用的"这是个电源物品"类别标记，
+        // 可覆盖所有电池类型；ENERGY_CELL 只是其中一种。
+        private const string PowerSourceTag = "power_source_item";
+
+        private static bool IsBattery(GameItem item) =>
+            item != null && item.IsTag(PowerSourceTag);
+
+        private static void RemoveBatteries<T>(List<T> items) where T : GameItem
+        {
+            for (int i = items.Count - 1; i >= 0; i--)
+            {
+                if (IsBattery(items[i]))
+                    items.RemoveAt(i);
+            }
         }
 
         // 是否存在至少一对可执行的「源 × 目标」。
