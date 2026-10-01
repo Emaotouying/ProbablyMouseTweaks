@@ -149,7 +149,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             }
         }
 
-        // 单个「源 × 目标」的完整处理：校验 → 记录位置 → 派发 → 写回位置 → 视觉刷新。
+        // 单个「源 × 目标」的完整处理：校验 → 派发 → 视觉刷新。
         private static void ApplyPair(GameItemElement dragged, GameItemElement source, GameItem target)
         {
             RightClickItemInteractionService service =
@@ -157,13 +157,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             if (!service.IsValid())
                 return;
 
-            // 游戏在派发过程中会把拖拽元素重新布局回原槽位（固定世界坐标），
-            // 必须当场写回，否则元素会闪现回槽位、再由拖拽缓动慢慢滑回光标位置（即"闪回"）。
-            // 节点与父级全程不变（无销毁重建），因此直接写 Transform 是安全的。
-            Vector3 before = GetMiddlePosition(dragged);
-            Apply(service, source);
-            SetMiddlePosition(dragged, before);
-
+            Apply(service, source, dragged);
             RefreshDraggedVisual(dragged);
         }
 
@@ -182,17 +176,27 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         }
 
         // 加锁 → 交给业务服务派发 → 解锁。
-        private static void Apply(RightClickItemInteractionService service, GameItemElement source)
+        //
+        // ⚠️ 必须同时锁住「源」与「拖拽元素」—— 这是「闪回」的根因修复：
+        //   原版里 source 恒等于拖拽元素，validateLock 天然保护了拖拽元素，派发中它不会被重新布局；
+        //   机器场景下 source 是机器内部的容器，拖拽元素失去保护，游戏便会在派发过程中
+        //   把它重排回原槽位（实测为固定世界坐标），随后由拖拽缓动慢慢滑回 —— 即"闪回"。
+        //   补上这把锁后重排不再发生（实测派发后坐标跟随光标，而非固定槽位）。
+        private static void Apply(RightClickItemInteractionService service,
+            GameItemElement source, GameItemElement dragged)
         {
-            bool oldLock = source.validateLock;
+            bool oldSourceLock = source.validateLock;
+            bool oldDragLock = dragged.validateLock;
             source.validateLock = true;
+            dragged.validateLock = true;
             try
             {
                 service.ApplyOnRightClick();
             }
             finally
             {
-                source.validateLock = oldLock;
+                source.validateLock = oldSourceLock;
+                dragged.validateLock = oldDragLock;
             }
         }
 
@@ -220,24 +224,6 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             {
                 LogMsg.Out("[QUICK-APPLY] visual refresh error: " + dragged + " " + ex);
             }
-        }
-
-        // 读取/写回拖拽元素视觉节点的世界坐标。
-        private static Vector3 GetMiddlePosition(GameItemElement element)
-        {
-            if (element == null)
-                return Vector3.zero;
-            TreeNodeRender middle = element.fakeMiddle;
-            return middle == null ? Vector3.zero : middle.rectTransform.position;
-        }
-
-        private static void SetMiddlePosition(GameItemElement element, Vector3 position)
-        {
-            if (element == null)
-                return;
-            TreeNodeRender middle = element.fakeMiddle;
-            if (middle != null)
-                middle.rectTransform.position = position;
         }
 
         private static void UndoNativeFlip(GameItemElement source)
