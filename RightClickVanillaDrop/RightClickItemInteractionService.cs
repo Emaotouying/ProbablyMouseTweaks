@@ -33,6 +33,9 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             return source.MayTarget(target) && source.CanTarget(target);
         }
 
+        // 只负责「对象A × 对象B」的业务派发。
+        // 视觉刷新已移至 Registration 的 RefreshDraggedVisual —— 它作用于拖拽元素（屏幕上那个），
+        // 而不是这里的 source（机器场景下 source 是机器内部的容器，没有可见元素）。
         public void ApplyOnRightClick()
         {
             try
@@ -43,24 +46,6 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             catch (Exception ex)
             {
                 LogMsg.Out("[QUICK-APPLY] ApplyOnRightClick error: " + source + " -> " + target + " " + ex);
-            }
-
-            try
-            {
-                source.ValidatePartialSprite();
-                source.HandleInnateModSprite();
-                SpriteAnimationHelper.SyncSpriteAnimation(source);
-                if (drag.IsDraggingItem && drag.currentItem != null &&
-                    drag.currentItem.Pointer == source.Pointer)
-                {
-                    drag.maxRemove = source.MaxNumRemove();
-                    drag.currentRemove = Math.Max(0, Math.Min(drag.currentRemove, drag.maxRemove));
-                    source.UpdateFakeReal(drag.currentRemove);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogMsg.Out("[QUICK-APPLY] visual refresh error: " + source + " " + ex);
             }
         }
     }

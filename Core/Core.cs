@@ -15,6 +15,7 @@ namespace ProbablyMouseTweaks.Core
             {
                 PatchRegistry.RegisterAll();
                 HarmonyLib.Harmony.CreateAndPatchAll(typeof(Core).Assembly);
+                LogMsg.Out("[INIT] 初始化完成");
             }
             catch (Exception ex)
             {

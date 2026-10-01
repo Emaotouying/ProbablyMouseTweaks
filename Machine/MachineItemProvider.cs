@@ -1,0 +1,149 @@
+using System;
+using Il2Cpp;
+using Il2CppSystem.Collections.Generic;
+
+namespace ProbablyMouseTweaks.Machine
+{
+    // 机器（MACHINE）内部物品的读取工具。
+    //
+    // 单一职责：只负责「把机器里面的物品取出来」。
+    //   水容器判定、容量判定不属于本类，请用 GameItem.IsTag("LIQUID_CONTAINER_TAG") / WaterHelper 自行处理。
+    //
+    // 除主职责外只做两件事：IsMachine、IsValidContainedItem。
+    //
+    // 实现：机器内部是图结构（GameItem → PixelWindow → GameInventory → ...），
+    //       从 machine.children 递归收集，不写死层级，故机器种类变化也能取到物品。
+    //
+    // 注意：本文件 using 了 Il2CppSystem.Collections.Generic（游戏的 List），
+    //       因此对外返回的 .NET List 必须写全名 System.Collections.Generic.List<T>。
+    internal static class MachineItemProvider
+    {
+        // 递归深度上限：图结构理论上可能成环，没有上限会栈溢出崩溃。
+        // 实测层级仅 3 层（机器 → PixelWindow → GameInventory → 物品），10 层余量充足。
+        private const int MaxDepth = 10;
+
+        private const string MachineTypeName = "MACHINE";
+        private const string StandardMachineTag = "STANDARD_MACHINE_TAG";
+        private const string MachineTag = "MACHINE";
+
+        // 返回机器内部的所有合法物品（不含机器自身）。
+        // 非机器或无内容时返回空 List，不返回 null。
+        internal static System.Collections.Generic.List<GameItem> GetContainedItems(GameItem machine)
+        {
+            var collector = new Collector();
+            if (!IsMachine(machine))
+                return collector.Items;
+
+            // 主路径：children 图。实测机器内容物正是挂在这里。
+            List<GraphNodeStorage> children = machine.children;
+            if (children != null)
+            {
+                for (int i = 0; i < children.Count; i++)
+                    collector.Walk(children[i], 0);
+            }
+
+            // 兜底：个别机器的内容物可能只挂在 contentWindow 下；重叠部分由 Collector 按指针去重。
+            PixelWindow contentWindow = machine.contentWindow;
+            if (contentWindow != null)
+                collector.Walk(contentWindow.TryCast<GraphNodeStorage>(), 0);
+
+            return collector.Items;
+        }
+
+        // 传入的对象是不是「机器」。
+        // 多信号「或」判断，刻意偏宽松：漏判会让机器功能完全失效，
+        // 而误判的代价只是对普通物品做一次空遍历（其 children 为空），没有副作用。
+        public static bool IsMachine(GameItem item)
+        {
+            if (item == null)
+                return false;
+
+            if (item.IsTag(StandardMachineTag))
+                return true;
+            if (item.IsTag(MachineTag))
+                return true;
+
+            List<string> types = item.itemTypes;
+            if (types == null)
+                return false;
+
+            for (int i = 0; i < types.Count; i++)
+            {
+                if (string.Equals(types[i], MachineTypeName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        // 机器内部的物品是否合法：非空、未销毁、且仍合法地位于其所属库存的槽位中。
+        internal static bool IsValidContainedItem(GameItem item)
+        {
+            if (item == null)
+                return false;
+
+            // IsDestroyed() 定义在 GameItemElement 上，GameItem 基类没有，故转一下再判断。
+            var asElement = item.TryCast<GameItemElement>();
+            if (asElement != null && asElement.IsDestroyed())
+                return false;
+
+            GameInventory inventory = item.parentInventory;
+            if (inventory == null)
+                return false;
+
+            return inventory.CheckInventorySlotStillValid(item, item.modifiedShape, item.modifiedState);
+        }
+
+        // 收集上下文：结果列表 + 去重集合。用嵌套类而非多传参数，避免递归签名膨胀。
+        private sealed class Collector
+        {
+            internal readonly System.Collections.Generic.List<GameItem> Items =
+                new System.Collections.Generic.List<GameItem>();
+
+            private readonly System.Collections.Generic.HashSet<IntPtr> _seen =
+                new System.Collections.Generic.HashSet<IntPtr>();
+
+            internal void Walk(GraphNodeStorage node, int depth)
+            {
+                if (node == null || depth > MaxDepth)
+                    return;
+
+                // 物品节点：收下后不再深入。
+                // 不再深入是刻意的 —— 否则会把「容器自己装的东西」也算成机器的内容。
+                var asItem = node.TryCast<GameItem>();
+                if (asItem != null)
+                {
+                    Add(asItem);
+                    return;
+                }
+
+                // 库存节点：它的内容物就是机器里的物品。
+                var asInventory = node.TryCast<GameInventory>();
+                if (asInventory != null)
+                {
+                    List<GameItem> childItems = asInventory.childItems;
+                    if (childItems != null)
+                    {
+                        for (int i = 0; i < childItems.Count; i++)
+                            Add(childItems[i]);
+                    }
+                }
+
+                // 窗口等其它节点：继续往下找。
+                List<GraphNodeStorage> children = node.children;
+                if (children == null)
+                    return;
+                for (int i = 0; i < children.Count; i++)
+                    Walk(children[i], depth + 1);
+            }
+
+            // 只收合法物品；按底层指针去重，避免同一物品被多条路径重复收集。
+            private void Add(GameItem item)
+            {
+                if (!IsValidContainedItem(item))
+                    return;
+                if (_seen.Add(item.Pointer))
+                    Items.Add(item);
+            }
+        }
+    }
+}
