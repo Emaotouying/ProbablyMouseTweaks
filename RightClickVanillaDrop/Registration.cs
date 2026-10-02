@@ -19,15 +19,20 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
     }
 
     // 事件触发：把游戏原生「按键按下」事件接到业务逻辑上。
-    // InputActionManager 检测到按键时会调用 ItemMouseDragHandler.OnEventPress，
-    // 我们在其 Postfix（原生逻辑执行完后）检测右键，触发快捷应用。
+    //
+    // ⚠️ 这条路径只对**游戏自己监听的按键**有效：InputActionManager 只会为
+    //    ItemMouseDragHandler.keyListeners 里列出的按键调用 OnEventPress。
+    //    鼠标键在列表里（拖拽需要），任意键盘键不在 —— 因此键盘触发键走 Core.OnLateUpdate 的轮询。
     [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.OnEventPress))]
     internal static class RightClickPressHook
     {
         private static void Postfix()
         {
-            // 仅在「左键拖拽中 + 右键刚按下」时触发
-            if (!Input.GetMouseButton(0) || !Input.GetMouseButtonDown(1))
+            // 键位设置界面显示中 / 正在捕获按键时不触发功能，避免设置过程误触发。
+            if (UI.KeyBindPanel.IsBlockingInput)
+                return;
+
+            if (!Input.GetMouseButton(0) || !RightClickVanillaDrop.IsTriggerPressed())
                 return;
             RightClickVanillaDrop.TryApply();
         }
@@ -40,6 +45,35 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         internal static void Reset()
         {
             _lastTriggerFrame = -1;
+        }
+
+        // 轮询入口：供 Core.OnLateUpdate 调用。
+        //
+        // 为什么需要它：游戏只会为 ItemMouseDragHandler.keyListeners 里列出的按键
+        // 派发 OnEventPress，任意键盘键不在其中 —— 只靠那个 Postfix 的话，键盘触发键永远不生效。
+        // TryApply 内部有同帧去重，因此与 Postfix 两条路径不会重复执行。
+        internal static void Poll()
+        {
+            if (UI.KeyBindPanel.IsBlockingInput)
+                return;
+            if (!Input.GetMouseButton(0) || !IsTriggerPressed())
+                return;
+            TryApply();
+        }
+
+        // 触发键本帧是否刚按下。
+        // 鼠标键走 GetMouseButtonDown、键盘键走 GetKeyDown —— 不依赖 GetKeyDown 对
+        // KeyCode.MouseX 的支持，行为更确定。KeyCode.None 表示关闭该功能。
+        internal static bool IsTriggerPressed()
+        {
+            KeyCode key = ModConfig.TriggerKey;
+            if (key == KeyCode.None)
+                return false;
+
+            if (key >= KeyCode.Mouse0 && key <= KeyCode.Mouse6)
+                return Input.GetMouseButtonDown(key - KeyCode.Mouse0);
+
+            return Input.GetKeyDown(key);
         }
 
         // 事件入口：右键按下时执行（由 RightClickPressHook 调用）
@@ -152,9 +186,12 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             GameItemElement dragged = sources.Count > 0 ? sources[0] : null;
 
             // 取消原生右键对拖拽元素造成的镜像。
-            // 原版 source 恒等于拖拽元素，取消动作天然落在它身上；机器场景下 source 是内部容器，
-            // 必须显式作用于拖拽元素。仅当确实会接管交互时才执行（与原版 IsValid 之后的时机一致）。
-            if (HasValidPair(sources, targets))
+            //
+            // ⚠️ 仅当触发键是鼠标右键时才需要：只有右键才会让原生处理器镜像物品，
+            //    键盘触发时原生没动过，若照样 Flip 反而会把物品镜像掉。
+            // 另两个约束：作用于拖拽元素本身（不是各个 source）；且只执行一次
+            //    （FlipX/FlipY 是对合操作，两次会抵消回镜像态）。
+            if (ModConfig.TriggerKey == KeyCode.Mouse1 && HasValidPair(sources, targets))
                 UndoNativeFlip(dragged);
 
             for (int i = 0; i < sources.Count; i++)
@@ -241,23 +278,16 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             if (!IsLive(dragged))
                 return;
 
-            try
-            {
-                dragged.ValidatePartialSprite();
-                dragged.HandleInnateModSprite();
-                SpriteAnimationHelper.SyncSpriteAnimation(dragged);
+            dragged.ValidatePartialSprite();
+            dragged.HandleInnateModSprite();
+            SpriteAnimationHelper.SyncSpriteAnimation(dragged);
 
-                ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-                if (drag != null && drag.IsDraggingItem)
-                {
-                    drag.maxRemove = dragged.MaxNumRemove();
-                    drag.currentRemove = Math.Max(0, Math.Min(drag.currentRemove, drag.maxRemove));
-                    dragged.UpdateFakeReal(drag.currentRemove);
-                }
-            }
-            catch (Exception ex)
+            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
+            if (drag != null && drag.IsDraggingItem)
             {
-                LogMsg.Out("[QUICK-APPLY] visual refresh error: " + dragged + " " + ex);
+                drag.maxRemove = dragged.MaxNumRemove();
+                drag.currentRemove = Math.Max(0, Math.Min(drag.currentRemove, drag.maxRemove));
+                dragged.UpdateFakeReal(drag.currentRemove);
             }
         }
 

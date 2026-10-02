@@ -9,3 +9,5 @@ obj/
 *.suo
 Assembly-CSharp.dll
 .workbuddy-ai/
+generated-images/
+非代码材料整理/

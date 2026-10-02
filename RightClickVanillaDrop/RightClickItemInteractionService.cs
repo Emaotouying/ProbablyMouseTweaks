@@ -1,6 +1,4 @@
-using System;
 using Il2Cpp;
-using ProbablyMouseTweaks.Core;
 
 namespace ProbablyMouseTweaks.RightClickVanillaDrop
 {
@@ -34,19 +32,12 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         }
 
         // 只负责「对象A × 对象B」的业务派发。
-        // 视觉刷新已移至 Registration 的 RefreshDraggedVisual —— 它作用于拖拽元素（屏幕上那个），
-        // 而不是这里的 source（机器场景下 source 是机器内部的容器，没有可见元素）。
+        // 视觉刷新在 Registration 的 RefreshDraggedVisual（作用于拖拽元素，而非这里的 source）。
+        // 这里不做异常兜底 —— 失败由调用方（TryApply）统一捕获上报，避免层层吞异常掩盖真实错误。
         public void ApplyOnRightClick()
         {
-            try
-            {
-                manager.Target(source, target);
-                source.Target(target);
-            }
-            catch (Exception ex)
-            {
-                LogMsg.Out("[QUICK-APPLY] ApplyOnRightClick error: " + source + " -> " + target + " " + ex);
-            }
+            manager.Target(source, target);
+            source.Target(target);
         }
     }
 }
