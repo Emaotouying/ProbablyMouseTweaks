@@ -1,4 +1,5 @@
 using System;
+using MelonLoader;
 using ProbablyMouseTweaks.Core;
 using UnityEngine;
 
@@ -191,7 +192,7 @@ namespace ProbablyMouseTweaks.UI
             {
                 if (_errorLogs++ >= MaxErrorLogs)
                     return;
-                LogMsg.Out("[UI] 绘制异常(" + _errorLogs + "): " + ex);
+                MelonLogger.Msg("[UI] 绘制异常(" + _errorLogs + "): " + ex);
             }
         }
 

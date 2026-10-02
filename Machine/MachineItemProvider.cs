@@ -22,9 +22,11 @@ namespace ProbablyMouseTweaks.Machine
         // 实测层级仅 3 层（机器 → PixelWindow → GameInventory → 物品），10 层余量充足。
         private const int MaxDepth = 10;
 
-        private const string MachineTypeName = "MACHINE";
+        // 下面两个 "MACHINE" 值相同但**属于不同命名空间**（一个是 tag 名、一个是 itemTypes 值），
+        // 游戏数据若调整可能只改其中之一，故刻意分开定义、不要合并。
         private const string StandardMachineTag = "STANDARD_MACHINE_TAG";
         private const string MachineTag = "MACHINE";
+        private const string MachineTypeName = "MACHINE";
 
         // 返回机器内部的所有合法物品（不含机器自身）。
         // 非机器或无内容时返回空 List，不返回 null。
@@ -53,7 +55,7 @@ namespace ProbablyMouseTweaks.Machine
         // 传入的对象是不是「机器」。
         // 多信号「或」判断，刻意偏宽松：漏判会让机器功能完全失效，
         // 而误判的代价只是对普通物品做一次空遍历（其 children 为空），没有副作用。
-        public static bool IsMachine(GameItem item)
+        internal static bool IsMachine(GameItem item)
         {
             if (item == null)
                 return false;

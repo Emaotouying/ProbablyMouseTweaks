@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using Il2Cpp;
+using MelonLoader;
 using ProbablyMouseTweaks.Core;
 using ProbablyMouseTweaks.Machine;
 using UnityEngine;
@@ -10,11 +11,6 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
 {
     internal static class Registration
     {
-        public static void Register()
-        {
-            RightClickVanillaDrop.Reset();
-        }
-
         public static void Reset() => RightClickVanillaDrop.Reset();
     }
 
@@ -26,21 +22,32 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
     [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.OnEventPress))]
     internal static class RightClickPressHook
     {
-        private static void Postfix()
-        {
-            // 键位设置界面显示中 / 正在捕获按键时不触发功能，避免设置过程误触发。
-            if (UI.KeyBindPanel.IsBlockingInput)
-                return;
-
-            if (!Input.GetMouseButton(0) || !RightClickVanillaDrop.IsTriggerPressed())
-                return;
-            RightClickVanillaDrop.TryApply();
-        }
+        private static void Postfix() => RightClickVanillaDrop.Poll();
     }
 
     internal static class RightClickVanillaDrop
     {
         private static int _lastTriggerFrame = -1;
+
+        // 电池（电源物品）的判定标签。
+        //
+        // 实测（2026-10-01）：能量电池 identifier=energy_credit、itemTypes=ENERGY_CELL，
+        // 标签含 power_source_item / ENERGY_CELL / power_source_item_energy 等。
+        // 这里取 **power_source_item** —— 它是通用的"这是个电源物品"类别标记，
+        // 可覆盖所有电池类型；ENERGY_CELL 只是其中一种。
+        private const string PowerSourceTag = "power_source_item";
+
+        private static bool IsBattery(GameItem item) =>
+            item != null && item.IsTag(PowerSourceTag);
+
+        private static void RemoveBatteries<T>(List<T> items) where T : GameItem
+        {
+            for (int i = items.Count - 1; i >= 0; i--)
+            {
+                if (IsBattery(items[i]))
+                    items.RemoveAt(i);
+            }
+        }
 
         internal static void Reset()
         {
@@ -115,7 +122,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             }
             catch (Exception ex)
             {
-                LogMsg.Out("[QUICK-APPLY] input/target error: " + ex);
+                MelonLogger.Msg("[QUICK-APPLY] 输入/目标异常: " + ex);
             }
         }
 
@@ -147,7 +154,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
                 GameItemElement element = inner[i].TryCast<GameItemElement>();
                 if (element == null)
                 {
-                    LogMsg.Out("[QUICK-APPLY] 机器内部物品不是 GameItemElement，已跳过: "
+                    MelonLogger.Msg("[QUICK-APPLY] 机器内部物品不是 GameItemElement，已跳过: "
                         + inner[i].identifier);
                     continue;
                 }
@@ -211,26 +218,6 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
 
             Apply(service, source, dragged);
             RefreshDraggedVisual(dragged);
-        }
-
-        // 电池（电源物品）的判定标签。
-        //
-        // 实测（2026-10-01）：能量电池 identifier=energy_credit、itemTypes=ENERGY_CELL，
-        // 标签含 power_source_item / ENERGY_CELL / power_source_item_energy 等。
-        // 这里取 **power_source_item** —— 它是通用的"这是个电源物品"类别标记，
-        // 可覆盖所有电池类型；ENERGY_CELL 只是其中一种。
-        private const string PowerSourceTag = "power_source_item";
-
-        private static bool IsBattery(GameItem item) =>
-            item != null && item.IsTag(PowerSourceTag);
-
-        private static void RemoveBatteries<T>(List<T> items) where T : GameItem
-        {
-            for (int i = items.Count - 1; i >= 0; i--)
-            {
-                if (IsBattery(items[i]))
-                    items.RemoveAt(i);
-            }
         }
 
         // 是否存在至少一对可执行的「源 × 目标」。

@@ -1,5 +1,4 @@
 using System;
-using HarmonyLib;
 using MelonLoader;
 
 [assembly: MelonInfo(typeof(ProbablyMouseTweaks.Core.Core), "ProbablyMouseTweaks", "1.1.0", "ZhiGeBaiShui")]
@@ -14,13 +13,14 @@ namespace ProbablyMouseTweaks.Core
             try
             {
                 ModConfig.Initialize();
-                PatchRegistry.RegisterAll();
+                // 必须写全名 HarmonyLib.Harmony —— MelonMod 基类上有个同名的 Harmony 实例属性
+                // （已标记 Obsolete）会把类型名遮住，简写成 Harmony. 会被解析成那个属性。
                 HarmonyLib.Harmony.CreateAndPatchAll(typeof(Core).Assembly);
-                LogMsg.Out("[INIT] 初始化完成");
+                MelonLogger.Msg("[INIT] 初始化完成");
             }
             catch (Exception ex)
             {
-                LogMsg.Out("Initialization error: " + ex);
+                MelonLogger.Msg("初始化失败: " + ex);
             }
         }
 
