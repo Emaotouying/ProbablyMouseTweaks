@@ -5,16 +5,21 @@ using Il2Cpp;
 using MelonLoader;
 using ProbablyMouseTweaks.Core;
 using ProbablyMouseTweaks.Machine;
+using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
 
 namespace ProbablyMouseTweaks.RightClickVanillaDrop
 {
     internal static class Registration
     {
-        public static void Reset() => RightClickVanillaDrop.Reset();
+        public static void Reset()
+        {
+            RightClickVanillaDrop.Reset();
+            DropReversal.Reset();
+        }
     }
 
-    // 事件触发：把游戏原生「按键按下」事件接到业务逻辑上。
+    // 触发键钩子：把游戏原生「按键按下」事件接到右键快捷应用上。
     //
     // ⚠️ 这条路径只对**游戏自己监听的按键**有效：InputActionManager 只会为
     //    ItemMouseDragHandler.keyListeners 里列出的按键调用 OnEventPress。
@@ -25,6 +30,27 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         private static void Postfix() => RightClickVanillaDrop.Poll();
     }
 
+    // 单个物品拖拽的「松手」钩子。EndDrag 是单个拖拽实际执行"放下"的地方。
+    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.EndDrag))]
+    internal static class SingleDragDropHook
+    {
+        // Prefix：游戏自身交互还没执行 → 捕获物品并记录状态指纹
+        private static void Prefix() => DropReversal.CaptureSingleDrag();
+
+        // Postfix：游戏自身交互已执行完 → 对比指纹决定是否反转
+        private static void Postfix() => DropReversal.ReverseIfNothingHappened();
+    }
+
+    // 框选群组拖拽的「松手」钩子。EndGroupDrag 是群组拖拽实际执行"放下"的地方。
+    [HarmonyPatch(typeof(ItemMultiSelectHandler), nameof(ItemMultiSelectHandler.EndGroupDrag))]
+    internal static class GroupDragDropHook
+    {
+        private static void Prefix() => DropReversal.CaptureMultiSelect();
+
+        private static void Postfix() => DropReversal.ReverseIfNothingHappened();
+    }
+
+    // 右键快捷应用：拖拽中按下触发键，直接完成原本需要松手放下的交互。
     internal static class RightClickVanillaDrop
     {
         private static int _lastTriggerFrame = -1;
@@ -49,10 +75,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             }
         }
 
-        internal static void Reset()
-        {
-            _lastTriggerFrame = -1;
-        }
+        internal static void Reset() => _lastTriggerFrame = -1;
 
         // 轮询入口：供 Core.OnLateUpdate 调用。
         //
@@ -83,7 +106,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             return Input.GetKeyDown(key);
         }
 
-        // 事件入口：右键按下时执行（由 RightClickPressHook 调用）
+        // 事件入口：触发键按下时执行（由 RightClickPressHook 与 Poll 调用）
         internal static void TryApply()
         {
             try
@@ -94,7 +117,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
                 _lastTriggerFrame = Time.frameCount;
 
                 ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-                if (drag == null || drag.currentItem == null)
+                if (!IsDragReady(drag))
                     return;
 
                 // 拖拽对象与右键对象都以「列表」形式流转：
@@ -126,6 +149,23 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             }
         }
 
+        // 拖拽状态是否满足触发条件。全局前提，整轮只需判一次。
+        private static bool IsDragReady(ItemMouseDragHandler drag) =>
+            drag != null && drag.currentItem != null &&
+            drag.isActiveAndEnabled && drag.IsDraggingItem &&
+            ItemBehaviourManager.current != null && RenderHandler.current != null;
+
+        // 源物品是否可用于交互。建源列表时逐个过滤。
+        private static bool IsUsableSource(GameItemElement item) =>
+            item != null && !item.IsDestroyed() &&
+            !item.validateLock && item.fakeBackground != null;
+
+        // 一对「源 × 目标」是否可执行。
+        // 同指针（自己对自己）在这里挡掉，其余判据交给 ItemInteraction。
+        private static bool CanApplyPair(GameItem source, GameItem target) =>
+            target != null && target.Pointer != source.Pointer &&
+            ItemInteraction.CanApply(source, target);
+
         // 拖拽对象列表。
         //
         // 普通情况：只有拖拽中的那一个物品。
@@ -137,7 +177,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             var sources = new List<GameItemElement>();
 
             GameItemElement dragged = drag.currentItem;
-            if (dragged == null)
+            if (!IsUsableSource(dragged))
                 return sources;
 
             sources.Add(dragged);
@@ -150,7 +190,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
 
             for (int i = 0; i < inner.Count; i++)
             {
-                // 交互服务只接受 GameItemElement，转换失败时留痕，避免机器右键静默无反应。
+                // 交互只接受 GameItemElement，转换失败时留痕，避免机器右键静默无反应。
                 GameItemElement element = inner[i].TryCast<GameItemElement>();
                 if (element == null)
                 {
@@ -158,7 +198,8 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
                         + inner[i].identifier);
                     continue;
                 }
-                sources.Add(element);
+                if (IsUsableSource(element))
+                    sources.Add(element);
             }
 
             return sources;
@@ -170,11 +211,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         {
             var targets = new List<GameItem>();
 
-            Vector3 mouse = Input.mousePosition;
-            TreeNodeRender ignore = sources.Count > 0 ? sources[0].fakeBackground : null;
-            GameItem hit = RenderHandler.RaycastElement<GameItem>(
-                new Vector2(mouse.x, mouse.y), ignore);
-
+            GameItem hit = ItemInteraction.RaycastTarget(sources.Count > 0 ? sources[0] : null);
             if (hit == null)
                 return targets;
 
@@ -211,12 +248,10 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         // 单个「源 × 目标」的完整处理：校验 → 派发 → 视觉刷新。
         private static void ApplyPair(GameItemElement dragged, GameItemElement source, GameItem target)
         {
-            RightClickItemInteractionService service =
-                new RightClickItemInteractionService(source, target);
-            if (!service.IsValid())
+            if (!CanApplyPair(source, target))
                 return;
 
-            Apply(service, source, dragged);
+            Apply(source, target, dragged);
             RefreshDraggedVisual(dragged);
         }
 
@@ -227,22 +262,21 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             {
                 for (int j = 0; j < targets.Count; j++)
                 {
-                    if (new RightClickItemInteractionService(sources[i], targets[j]).IsValid())
+                    if (CanApplyPair(sources[i], targets[j]))
                         return true;
                 }
             }
             return false;
         }
 
-        // 加锁 → 交给业务服务派发 → 解锁。
+        // 加锁 → 交给 ItemInteraction 派发 → 解锁。
         //
         // ⚠️ 必须同时锁住「源」与「拖拽元素」—— 这是「闪回」的根因修复：
         //   原版里 source 恒等于拖拽元素，validateLock 天然保护了拖拽元素，派发中它不会被重新布局；
         //   机器场景下 source 是机器内部的容器，拖拽元素失去保护，游戏便会在派发过程中
         //   把它重排回原槽位（实测为固定世界坐标），随后由拖拽缓动慢慢滑回 —— 即"闪回"。
         //   补上这把锁后重排不再发生（实测派发后坐标跟随光标，而非固定槽位）。
-        private static void Apply(RightClickItemInteractionService service,
-            GameItemElement source, GameItemElement dragged)
+        private static void Apply(GameItemElement source, GameItem target, GameItemElement dragged)
         {
             bool oldSourceLock = source.validateLock;
             bool oldDragLock = dragged.validateLock;
@@ -250,7 +284,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             dragged.validateLock = true;
             try
             {
-                service.ApplyOnRightClick();
+                ItemInteraction.Apply(source, target);
             }
             finally
             {
