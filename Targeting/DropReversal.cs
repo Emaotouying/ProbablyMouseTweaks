@@ -74,9 +74,6 @@ namespace ProbablyMouseTweaks.Targeting
 
                 for (int i = 0; i < context.Items.Count; i++)
                     ItemInteraction.Apply(context.Target, context.Items[i]);
-
-                MelonLogger.Msg("[QUICK-APPLY] 正向无变化，已反转 " + context.Items.Count
-                    + " 项：" + context.Target.identifier);
             }
             catch (Exception ex)
             {

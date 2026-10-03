@@ -1,3 +1,5 @@
+using System;
+using HarmonyLib;
 using Il2Cpp;
 using Il2CppSystem.Collections.Generic;
 using UnityEngine;
@@ -21,12 +23,9 @@ namespace ProbablyMouseTweaks.Targeting
         // 光标下的目标物品，忽略拖拽中的那个（避免射线打到自己）。
         internal static GameItem RaycastTarget(GameItemElement ignore)
         {
-            if (ignore == null)
-                return null;
-
             Vector3 mouse = Input.mousePosition;
             return RenderHandler.RaycastElement<GameItem>(
-                new Vector2(mouse.x, mouse.y), ignore.fakeBackground);
+                new Vector2(mouse.x, mouse.y), ignore == null ? null : ignore.fakeBackground);
         }
 
         // 一对物品能否交互。判据与游戏原生拖放一致。
@@ -57,6 +56,37 @@ namespace ProbablyMouseTweaks.Targeting
                 return;
 
             source.Target(target);
+
+            // 交互可能销毁/改变了物品，但直调绕过了游戏自身的高亮刷新，
+            // 会留下"可操作对象"的蓝色背景格 —— 这里补一次刷新。
+            RefreshHighlights();
+        }
+
+        // 刷新「可操作对象」高亮。
+        //
+        // ItemSelectHandler.RefreshHighlights 是 private，故用 Harmony 的 AccessTools 取方法再调用。
+        // 失败时静默跳过：这只是表现层修补，不应影响交互本身。
+        private static readonly System.Reflection.MethodInfo RefreshHighlightsMethod =
+            AccessTools.Method(typeof(ItemSelectHandler), "RefreshHighlights");
+
+        private static void RefreshHighlights()
+        {
+            try
+            {
+                ItemSelectHandler handler = ItemSelectHandler.current;
+                if (handler == null || RefreshHighlightsMethod == null)
+                    return;
+
+                GameItem equipped = handler.GetEquippedItem();
+                if (equipped == null)
+                    return;
+
+                RefreshHighlightsMethod.Invoke(handler, new object[] { equipped });
+            }
+            catch (Exception)
+            {
+                // 表现层修补，失败不影响功能
+            }
         }
 
         // 反向交互：把 A/B 换位后执行同一套逻辑。

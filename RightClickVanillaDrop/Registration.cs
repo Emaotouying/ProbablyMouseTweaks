@@ -16,6 +16,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         {
             RightClickVanillaDrop.Reset();
             DropReversal.Reset();
+            ToolBrush.Reset();
         }
     }
 

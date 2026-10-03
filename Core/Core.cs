@@ -24,8 +24,12 @@ namespace ProbablyMouseTweaks.Core
             }
         }
 
-        // 逐帧处理键位设置界面的输入（Home 呼出、按键捕获）。
-        public override void OnUpdate() => UI.KeyBindPanel.Tick();
+        // 逐帧处理：键位设置界面的输入（Home 呼出、按键捕获）+ 工具刷（按住左键移动连续作用）。
+        public override void OnUpdate()
+        {
+            UI.KeyBindPanel.Tick();
+            Targeting.ToolBrush.Tick();
+        }
 
         // 键盘触发键的轮询检测。
         // 游戏只为 keyListeners 里的按键派发 OnEventPress，键盘键不在其中，
