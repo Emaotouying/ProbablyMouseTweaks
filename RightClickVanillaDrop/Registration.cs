@@ -31,6 +31,59 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
         private static void Postfix() => RightClickVanillaDrop.Poll();
     }
 
+    // 拦截**游戏自身**的交互派发。
+    //
+    // 场景：空瓶右键水源装上水后松手，游戏会再执行一次「瓶子 → 水源」把水倒回去 ——
+    // 这一步走的是游戏自己的逻辑，我们的「刚反应过」标记拦不到，只能在这里拦。
+    //
+    // 用 Prefix 返回 false 跳过原方法：**只拦这一次交互，不影响物品放置**
+    // （这也是选这里而不是 EndDrag 的原因 —— 跳过 EndDrag 物品就不会被放下了）。
+    [HarmonyPatch(typeof(ItemBehaviourManager), nameof(ItemBehaviourManager.Target))]
+    internal static class BlockVanillaTargetHook
+    {
+        private static bool Prefix(GameItem source, GameItem target)
+        {
+            if (ItemInteraction.IsOurDispatch)
+                return true;   // 我们自己派的，放行
+
+            // 只拦"正好把刚做过那一步反过来"的调用 —— 语义精确，不会误伤无关交互。
+            return !ReactionTracker.WasDeep(source) && !ReactionTracker.WasDeep(target);
+        }
+    }
+
+    // 拦第二阶段的 `GameItem.Target`。
+    //
+    // 原生派发是两阶段：manager.Target(s,t) → source.Target(t)。
+    // 实测只拦 manager.Target 不够 —— 日志显示它确实被拦住了（源刚反应过=True），
+    // 但水仍被倒回去，说明**第二阶段自己也能完成交互**。
+    [HarmonyPatch(typeof(GameItem), nameof(GameItem.Target))]
+    internal static class BlockVanillaItemTargetHook
+    {
+        private static bool Prefix(GameItem __instance, GameItem targetItem)
+        {
+            if (ItemInteraction.IsOurDispatch)
+                return true;
+
+            return !ReactionTracker.WasDeep(__instance) && !ReactionTracker.WasDeep(targetItem);
+        }
+    }
+
+    // 拖拽开始的钩子：清空「刚反应过」的标记。
+    //
+    // 标记只在**同一次拖拽内**有意义 —— 新拖拽开始时旧标记必须作废，
+    // 否则会挡住本应发生的反转（例如上一轮右键过的对象，这一轮拖东西上去就该能反转）。
+    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.StartDrag))]
+    internal static class SingleDragStartHook
+    {
+        private static void Prefix() => ReactionTracker.Clear();
+    }
+
+    [HarmonyPatch(typeof(ItemMultiSelectHandler), nameof(ItemMultiSelectHandler.StartGroupDrag))]
+    internal static class GroupDragStartHook
+    {
+        private static void Prefix() => ReactionTracker.Clear();
+    }
+
     // 单个物品拖拽的「松手」钩子。EndDrag 是单个拖拽实际执行"放下"的地方。
     [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.EndDrag))]
     internal static class SingleDragDropHook
@@ -225,6 +278,22 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             return targets;
         }
 
+        // 是否存在至少一对可执行的「源 × 目标」—— 正向或反向任一可行都算。
+        private static bool HasValidPair(List<GameItemElement> sources, List<GameItem> targets)
+        {
+            for (int i = 0; i < sources.Count; i++)
+            {
+                for (int j = 0; j < targets.Count; j++)
+                {
+                    if (CanApplyPair(sources[i], targets[j]))
+                        return true;
+                    if (CanApplyPair(targets[j], sources[i]))
+                        return true;   // 反向可行也算
+                }
+            }
+            return false;
+        }
+
         // 源列表 × 目标列表，逐对执行。
         private static void ApplyAll(List<GameItemElement> sources, List<GameItem> targets)
         {
@@ -239,61 +308,37 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
             if (ModConfig.TriggerKey == KeyCode.Mouse1 && HasValidPair(sources, targets))
                 UndoNativeFlip(dragged);
 
-            for (int i = 0; i < sources.Count; i++)
+            // 列表版派发：正向 × 反向的判断、以及「刚反应过」的标记都在工具类里完成。
+            ItemInteraction.ApplyLists(sources, targets, dragged);
+
+            if (dragged != null)
+                RefreshDraggedVisual(dragged);
+        }
+
+        // 松手时的正向补派发：把给定的物品作用于**目标的内部物品**。
+        //
+        // 为什么需要：原版松手只会把物品作用于光标下的那一个目标，
+        // **不会**作用于机器的内部物品 —— 于是「拖有水的瓶子到机器上松手」不会有任何效果。
+        // 这里复用右键路径的 ApplyPair，把机器内部的物品也作为作用对象。
+        //
+        // ⚠️ 只补「物品 → 机器内部」这一段：物品 → 机器自身 由原版自己处理，
+        //    再补一次会重复生效。
+        internal static void ApplyToMachineContents(List<GameItemElement> items, GameItem target)
+        {
+            if (items == null || items.Count == 0 || target == null)
+                return;
+            if (!MachineItemProvider.IsMachine(target))
+                return;
+
+            List<GameItem> inner = MachineItemProvider.GetContainedItems(target);
+            for (int i = 0; i < items.Count; i++)
             {
-                for (int j = 0; j < targets.Count; j++)
-                    ApplyPair(dragged, sources[i], targets[j]);
+                for (int j = 0; j < inner.Count; j++)
+                    ItemInteraction.ApplyPair(items[i], inner[j], items[0]);
             }
         }
 
         // 单个「源 × 目标」的完整处理：校验 → 派发 → 视觉刷新。
-        private static void ApplyPair(GameItemElement dragged, GameItemElement source, GameItem target)
-        {
-            if (!CanApplyPair(source, target))
-                return;
-
-            Apply(source, target, dragged);
-            RefreshDraggedVisual(dragged);
-        }
-
-        // 是否存在至少一对可执行的「源 × 目标」。
-        private static bool HasValidPair(List<GameItemElement> sources, List<GameItem> targets)
-        {
-            for (int i = 0; i < sources.Count; i++)
-            {
-                for (int j = 0; j < targets.Count; j++)
-                {
-                    if (CanApplyPair(sources[i], targets[j]))
-                        return true;
-                }
-            }
-            return false;
-        }
-
-        // 加锁 → 交给 ItemInteraction 派发 → 解锁。
-        //
-        // ⚠️ 必须同时锁住「源」与「拖拽元素」—— 这是「闪回」的根因修复：
-        //   原版里 source 恒等于拖拽元素，validateLock 天然保护了拖拽元素，派发中它不会被重新布局；
-        //   机器场景下 source 是机器内部的容器，拖拽元素失去保护，游戏便会在派发过程中
-        //   把它重排回原槽位（实测为固定世界坐标），随后由拖拽缓动慢慢滑回 —— 即"闪回"。
-        //   补上这把锁后重排不再发生（实测派发后坐标跟随光标，而非固定槽位）。
-        private static void Apply(GameItemElement source, GameItem target, GameItemElement dragged)
-        {
-            bool oldSourceLock = source.validateLock;
-            bool oldDragLock = dragged.validateLock;
-            source.validateLock = true;
-            dragged.validateLock = true;
-            try
-            {
-                ItemInteraction.Apply(source, target);
-            }
-            finally
-            {
-                source.validateLock = oldSourceLock;
-                dragged.validateLock = oldDragLock;
-            }
-        }
-
         // 刷新拖拽元素（屏幕上显示的那个）的贴图与手持数量显示。
         private static void RefreshDraggedVisual(GameItemElement dragged)
         {

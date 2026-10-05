@@ -8,18 +8,27 @@ namespace ProbablyMouseTweaks.Targeting
 {
     // 物品之间交互的通用工具。
     //
-    // 职责：
-    //   1) CanApply  —— 判断一对物品能否交互
-    //   2) Apply     —— 执行交互（严格对齐游戏原生顺序）
-    //   3) TryApplyReversed —— 正向不可行时，把 A/B 换位再执行同一套逻辑
-    //   4) CanProceedWithAll —— 批量探测：列表里是否存在能被 tool 作用的对象
+    // 对外能力：
+    //   1) CanApply     —— 一对物品能否交互
+    //   2) Apply        —— 单对派发（严格对齐游戏原生顺序）
+    //   3) ApplyPair    —— 单对派发 + 加锁
+    //   4) ApplyLists   —— 列表版：两个列表整体判断要不要反转
+    //   5) Fingerprint  —— 物品状态指纹（判断"有没有产生变化"的依据）
+    //   6) 反应标记由 ReactionTracker 负责（该对象是否刚被作用过）
+    //   7) RaycastTarget—— 光标下的目标物品
     //
     // 只做判断与派发：不涉及界面、不涉及拖拽状态、不关心调用方是谁。
-    //
-    // ⚠️ 游戏本体没有提供批量判断函数（ItemBehaviourManager 只有单对单的
-    //    MayTarget/CanTarget，无 List 重载），故 CanProceedWithAll 自行遍历。
     internal static class ItemInteraction
     {
+        // ⚠️ 本文件 using 了 Il2CppSystem.Collections.Generic，
+        //    自己 new 集合时必须写全名 System.Collections.Generic.*，
+        //    否则会被解析成 IL2CPP 版本 —— 它对多数类型组合没有 AOT 代码，
+        //    静态构造会直接抛异常，导致整个类不可用（实测：物品完全拖不动）。
+
+        // 我们自己正在派发时置位。
+        // 拦截钩子据此放行，避免拦到自己的调用。
+        internal static bool IsOurDispatch { get; private set; }
+
         // 光标下的目标物品，忽略拖拽中的那个（避免射线打到自己）。
         internal static GameItem RaycastTarget(GameItemElement ignore)
         {
@@ -39,6 +48,12 @@ namespace ProbablyMouseTweaks.Targeting
         // ⚠️ 两阶段之间必须重新校验：manager.Target 可能消耗掉源物品、把容器填满、
         //    或转换物品类型，此时原版会跳过阶段2；不校验就会对已失效的对象再操作一次
         //    —— 轻则重复生效（水量变多、电量变负），重则访问已销毁的 IL2CPP 对象而崩溃。
+        //
+        // ⚠️ 这里**不做**「是否在撤销刚做过那次」的检查 —— Apply 是所有派发的公共出口，
+        //    包括我们自己的右键路径；在这里拦会把右键功能本身也挡掉（实测：右键完全失效）。
+        //    该检查只放在两处「处理之前」：
+        //      ① 拦截钩子（挡住游戏自身的 Target 调用）
+        //      ② DropReversal（挡住松手反转与补派发）
         internal static void Apply(GameItem source, GameItem target)
         {
             if (!CanApply(source, target))
@@ -48,18 +63,207 @@ namespace ProbablyMouseTweaks.Targeting
             if (manager == null)
                 return;
 
-            manager.Target(source, target);
+            // 派发前记指纹，用来判断这次到底有没有真的产生变化。
+            string sourceBefore = Fingerprint(source);
+            string targetBefore = Fingerprint(target);
 
-            if (!IsAlive(source) || !IsAlive(target))
-                return;
-            if (!CanApply(source, target))
-                return;
+            IsOurDispatch = true;
+            try
+            {
+                manager.Target(source, target);
 
-            source.Target(target);
+                if (!IsAlive(source) || !IsAlive(target))
+                    return;
+                if (!CanApply(source, target))
+                    return;
+
+                source.Target(target);
+            }
+            finally
+            {
+                IsOurDispatch = false;
+            }
+
+            // 只有**指纹真的变了**才算"真的反应了"，才标记。
+            // 光看 CanApply 不够 —— 实测「空瓶 → 水容器」的 CanApply 也是 true，
+            // 但空瓶倒不出东西，什么都没发生，这种空操作不该被标记。
+            if (Fingerprint(source) != sourceBefore)
+                ReactionTracker.Mark(source);
+            if (Fingerprint(target) != targetBefore)
+                ReactionTracker.Mark(target);
 
             // 交互可能销毁/改变了物品，但直调绕过了游戏自身的高亮刷新，
             // 会留下"可操作对象"的蓝色背景格 —— 这里补一次刷新。
             RefreshHighlights();
+        }
+
+        // 单对派发 + 加锁。
+        //
+        // ⚠️ 必须同时锁住「源」与「拖拽元素」—— 这是「闪回」的根因修复：
+        //   原版里 source 恒等于拖拽元素，validateLock 天然保护了拖拽元素，派发中它不会被重新布局；
+        //   机器场景下 source 是机器内部的容器，拖拽元素失去保护，游戏便会在派发过程中
+        //   把它重排回原槽位，随后由拖拽缓动慢慢滑回 —— 即"闪回"。
+        internal static void ApplyPair(GameItemElement source, GameItem target, GameItemElement dragged)
+        {
+            if (!CanApply(source, target))
+                return;
+
+            bool oldSourceLock = source.validateLock;
+            bool oldDragLock = dragged != null && dragged.validateLock;
+
+            source.validateLock = true;
+            if (dragged != null)
+                dragged.validateLock = true;
+            try
+            {
+                Apply(source, target);
+            }
+            finally
+            {
+                source.validateLock = oldSourceLock;
+                if (dragged != null)
+                    dragged.validateLock = oldDragLock;
+            }
+        }
+
+        // 列表版交互：对两个列表整体判断是否需要反转。
+        //
+        // ① 先按 sources × targets **正向**派发；
+        // ② 若整体**没有产生任何变化**，交换两个列表再派发一次（**反向**）。
+        //
+        // ⚠️ 判断依据是**指纹对比**，不是 CanApply ——
+        //    实测「空瓶 → 水容器」的 CanApply 也是 true，但空瓶倒不出东西，正向实际无事发生。
+        //    只有看执行结果才知道真实情况。
+        internal static void ApplyLists(
+            System.Collections.Generic.List<GameItemElement> sources,
+            System.Collections.Generic.List<GameItem> targets,
+            GameItemElement dragged)
+        {
+            if (sources == null || targets == null)
+                return;
+            if (sources.Count == 0 || targets.Count == 0)
+                return;
+
+            var before = Snapshot(sources, targets);
+
+            ApplyPairs(sources, targets, dragged);
+            if (HasChanged(sources, targets, before))
+                return;
+
+            ApplyPairsReversed(targets, sources, dragged);
+        }
+
+        // 物品状态指纹：身份 + 存活 + 标识 + **所属库存** + 全部标签及其值。
+        //
+        // ⚠️ 必须含「所属库存」：像「机器里的电池与外部电池互换位置」这种交互，
+        //    交换前后是**同样两个对象**、标签也没变，只有所在库存变了 ——
+        //    不含位置就会误判为"没变化"，进而触发反转把交换又换回去
+        //    （表现为：交换音效响了，但电池没换）。
+        //
+        // 标签字典无序，故按键名排序后拼接，保证同一状态得到同一字符串。
+        internal static string Fingerprint(GameItem item)
+        {
+            if (item == null)
+                return "null";
+
+            var sb = new System.Text.StringBuilder();
+            sb.Append(item.Pointer).Append('|');
+
+            GameItemElement element = item.TryCast<GameItemElement>();
+            sb.Append(element != null && element.IsDestroyed() ? "dead" : "alive").Append('|');
+            sb.Append(item.identifier).Append('|');
+
+            GameInventory parent = item.parentInventory;
+            sb.Append(parent == null ? "noinv" : parent.Pointer.ToString()).Append('|');
+
+            TagSystem state = item.state;
+            Il2CppSystem.Collections.Generic.Dictionary<string, TagState> tags =
+                state == null ? null : state.dict;
+            if (tags == null)
+                return sb.ToString();
+
+            var keys = new System.Collections.Generic.List<string>();
+            foreach (var pair in tags)
+                keys.Add(pair.Key);
+            keys.Sort();
+
+            for (int i = 0; i < keys.Count; i++)
+            {
+                TagState tag = tags[keys[i]];
+                sb.Append(keys[i]).Append(':');
+                if (tag == null)
+                    sb.Append('?');
+                else
+                    sb.Append(tag.valueEnabled ? '1' : '0')
+                      .Append(',').Append(tag.valueInt)
+                      .Append(',').Append(tag.valueFloat)
+                      .Append(',').Append(tag.valueBool ? '1' : '0');
+                sb.Append(';');
+            }
+            return sb.ToString();
+        }
+
+        // ---------------------------------------------------------------- 内部
+
+        // 指纹快照：前半段是 sources，后半段是 targets。
+        private static System.Collections.Generic.List<string> Snapshot(
+            System.Collections.Generic.List<GameItemElement> sources,
+            System.Collections.Generic.List<GameItem> targets)
+        {
+            var before = new System.Collections.Generic.List<string>(sources.Count + targets.Count);
+            for (int i = 0; i < sources.Count; i++)
+                before.Add(Fingerprint(sources[i]));
+            for (int j = 0; j < targets.Count; j++)
+                before.Add(Fingerprint(targets[j]));
+            return before;
+        }
+
+        private static bool HasChanged(
+            System.Collections.Generic.List<GameItemElement> sources,
+            System.Collections.Generic.List<GameItem> targets,
+            System.Collections.Generic.List<string> before)
+        {
+            int k = 0;
+            for (int i = 0; i < sources.Count; i++, k++)
+            {
+                if (Fingerprint(sources[i]) != before[k])
+                    return true;
+            }
+            for (int j = 0; j < targets.Count; j++, k++)
+            {
+                if (Fingerprint(targets[j]) != before[k])
+                    return true;
+            }
+            return false;
+        }
+
+        private static void ApplyPairs(
+            System.Collections.Generic.List<GameItemElement> sources,
+            System.Collections.Generic.List<GameItem> targets,
+            GameItemElement dragged)
+        {
+            for (int i = 0; i < sources.Count; i++)
+            {
+                for (int j = 0; j < targets.Count; j++)
+                    ApplyPair(sources[i], targets[j], dragged);
+            }
+        }
+
+        // 反向：把 targets 当作源。GameItem 需转成 GameItemElement 才能加锁，转不了就跳过。
+        private static void ApplyPairsReversed(
+            System.Collections.Generic.List<GameItem> targets,
+            System.Collections.Generic.List<GameItemElement> sources,
+            GameItemElement dragged)
+        {
+            for (int t = 0; t < targets.Count; t++)
+            {
+                GameItemElement element = targets[t].TryCast<GameItemElement>();
+                if (element == null)
+                    continue;
+
+                for (int s = 0; s < sources.Count; s++)
+                    ApplyPair(element, sources[s], dragged);
+            }
         }
 
         // 刷新「可操作对象」高亮。
@@ -87,48 +291,6 @@ namespace ProbablyMouseTweaks.Targeting
             {
                 // 表现层修补，失败不影响功能
             }
-        }
-
-        // 反向交互：把 A/B 换位后执行同一套逻辑。
-        //
-        // 用途：原版只允许「拖水容器到空瓶上松手」，反向（拖空瓶到水容器上）不生效；
-        //       这里补上反向，使两个方向都能完成同一件事。
-        //
-        // 返回是否真的执行了反向交互：
-        //   正向可行 → 返回 false，不插手，交回原逻辑；
-        //   正向不可行但反向可行 → 执行反向并返回 true；
-        //   两个方向都不可行 → 返回 false，什么都不做。
-        internal static bool TryApplyReversed(GameItem source, GameItem target)
-        {
-            if (CanApply(source, target))
-                return false;
-            if (!CanApply(target, source))
-                return false;
-
-            Apply(target, source);
-            return true;
-        }
-
-        // 批量探测：列表里是否存在**任意一个**能被 tool 作用的对象。
-        //
-        // 存在则返回 false —— 表示本次列表对象不应继续后续逻辑。
-        // 典型用途：反向逻辑落地前先探测批量拖拽里是否存在「能被空瓶作用的水容器」，
-        //           若有则放弃反向，避免批量场景下的误操作。
-        //
-        // 参数用 IReadOnlyList<GameItem> 而非具体 List<T>：
-        //   它是协变的，调用方传 List<GameItemElement> 可直接接收，无需转换。
-        internal static bool CanProceedWithAll(System.Collections.Generic.IReadOnlyList<GameItem> items,
-            GameItem tool)
-        {
-            if (items == null || tool == null)
-                return true;
-
-            for (int i = 0; i < items.Count; i++)
-            {
-                if (CanApply(tool, items[i]))
-                    return false;
-            }
-            return true;
         }
 
         // IsDestroyed() 定义在 GameItemElement 上，GameItem 基类没有，故转一下再判断。
