@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using HarmonyLib;
 using Il2Cpp;
+using ProbablyMouseTweaks.Targeting;
 using MelonLoader;
 using UnityEngine;
 
-namespace ProbablyMouseTweaks.Targeting
+namespace ProbablyMouseTweaks.Features
 {
     // 工具刷：按住左键不放并移动时，让已装备的工具连续作用于光标扫过的物品。
     //
@@ -99,13 +99,6 @@ namespace ProbablyMouseTweaks.Targeting
             {
                 _applying = false;
             }
-        }
-
-        // 游戏自身的 Target 调用入口（挂在 ItemBehaviourManager.Target 的 Prefix）。
-        [HarmonyPatch(typeof(ItemBehaviourManager), nameof(ItemBehaviourManager.Target))]
-        internal static class TargetHook
-        {
-            private static void Prefix(GameItem target) => NoteGameTarget(target);
         }
     }
 }

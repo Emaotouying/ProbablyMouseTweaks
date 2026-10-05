@@ -8,104 +8,10 @@ using ProbablyMouseTweaks.Machine;
 using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
 
-namespace ProbablyMouseTweaks.RightClickVanillaDrop
+namespace ProbablyMouseTweaks.Features
 {
-    internal static class Registration
-    {
-        public static void Reset()
-        {
-            RightClickVanillaDrop.Reset();
-            DropReversal.Reset();
-            ToolBrush.Reset();
-        }
-    }
-
-    // 触发键钩子：把游戏原生「按键按下」事件接到右键快捷应用上。
-    //
-    // ⚠️ 这条路径只对**游戏自己监听的按键**有效：InputActionManager 只会为
-    //    ItemMouseDragHandler.keyListeners 里列出的按键调用 OnEventPress。
-    //    鼠标键在列表里（拖拽需要），任意键盘键不在 —— 因此键盘触发键走 Core.OnLateUpdate 的轮询。
-    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.OnEventPress))]
-    internal static class RightClickPressHook
-    {
-        private static void Postfix() => RightClickVanillaDrop.Poll();
-    }
-
-    // 拦截**游戏自身**的交互派发。
-    //
-    // 场景：空瓶右键水源装上水后松手，游戏会再执行一次「瓶子 → 水源」把水倒回去 ——
-    // 这一步走的是游戏自己的逻辑，我们的「刚反应过」标记拦不到，只能在这里拦。
-    //
-    // 用 Prefix 返回 false 跳过原方法：**只拦这一次交互，不影响物品放置**
-    // （这也是选这里而不是 EndDrag 的原因 —— 跳过 EndDrag 物品就不会被放下了）。
-    [HarmonyPatch(typeof(ItemBehaviourManager), nameof(ItemBehaviourManager.Target))]
-    internal static class BlockVanillaTargetHook
-    {
-        private static bool Prefix(GameItem source, GameItem target)
-        {
-            if (ItemInteraction.IsOurDispatch)
-                return true;   // 我们自己派的，放行
-
-            // 只拦"正好把刚做过那一步反过来"的调用 —— 语义精确，不会误伤无关交互。
-            return !ReactionTracker.WasDeep(source) && !ReactionTracker.WasDeep(target);
-        }
-    }
-
-    // 拦第二阶段的 `GameItem.Target`。
-    //
-    // 原生派发是两阶段：manager.Target(s,t) → source.Target(t)。
-    // 实测只拦 manager.Target 不够 —— 日志显示它确实被拦住了（源刚反应过=True），
-    // 但水仍被倒回去，说明**第二阶段自己也能完成交互**。
-    [HarmonyPatch(typeof(GameItem), nameof(GameItem.Target))]
-    internal static class BlockVanillaItemTargetHook
-    {
-        private static bool Prefix(GameItem __instance, GameItem targetItem)
-        {
-            if (ItemInteraction.IsOurDispatch)
-                return true;
-
-            return !ReactionTracker.WasDeep(__instance) && !ReactionTracker.WasDeep(targetItem);
-        }
-    }
-
-    // 拖拽开始的钩子：清空「刚反应过」的标记。
-    //
-    // 标记只在**同一次拖拽内**有意义 —— 新拖拽开始时旧标记必须作废，
-    // 否则会挡住本应发生的反转（例如上一轮右键过的对象，这一轮拖东西上去就该能反转）。
-    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.StartDrag))]
-    internal static class SingleDragStartHook
-    {
-        private static void Prefix() => ReactionTracker.Clear();
-    }
-
-    [HarmonyPatch(typeof(ItemMultiSelectHandler), nameof(ItemMultiSelectHandler.StartGroupDrag))]
-    internal static class GroupDragStartHook
-    {
-        private static void Prefix() => ReactionTracker.Clear();
-    }
-
-    // 单个物品拖拽的「松手」钩子。EndDrag 是单个拖拽实际执行"放下"的地方。
-    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.EndDrag))]
-    internal static class SingleDragDropHook
-    {
-        // Prefix：游戏自身交互还没执行 → 捕获物品并记录状态指纹
-        private static void Prefix() => DropReversal.CaptureSingleDrag();
-
-        // Postfix：游戏自身交互已执行完 → 对比指纹决定是否反转
-        private static void Postfix() => DropReversal.ReverseIfNothingHappened();
-    }
-
-    // 框选群组拖拽的「松手」钩子。EndGroupDrag 是群组拖拽实际执行"放下"的地方。
-    [HarmonyPatch(typeof(ItemMultiSelectHandler), nameof(ItemMultiSelectHandler.EndGroupDrag))]
-    internal static class GroupDragDropHook
-    {
-        private static void Prefix() => DropReversal.CaptureMultiSelect();
-
-        private static void Postfix() => DropReversal.ReverseIfNothingHappened();
-    }
-
-    // 右键快捷应用：拖拽中按下触发键，直接完成原本需要松手放下的交互。
-    internal static class RightClickVanillaDrop
+    // 触发键施加交互：拖拽中按下触发键，直接完成原本需要松手放下的交互。
+    internal static class TriggerKeyApply
     {
         private static int _lastTriggerFrame = -1;
 
@@ -310,6 +216,7 @@ namespace ProbablyMouseTweaks.RightClickVanillaDrop
 
             // 列表版派发：正向 × 反向的判断、以及「刚反应过」的标记都在工具类里完成。
             ItemInteraction.ApplyLists(sources, targets, dragged);
+
 
             if (dragged != null)
                 RefreshDraggedVisual(dragged);

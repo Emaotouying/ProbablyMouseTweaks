@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using Il2Cpp;
+using ProbablyMouseTweaks.Targeting;
 using MelonLoader;
 using ProbablyMouseTweaks.Machine;
 using ProbablyMouseTweaks.MultiSelect;
 using UnityEngine;
 
-namespace ProbablyMouseTweaks.Targeting
+namespace ProbablyMouseTweaks.Features
 {
     // 松手反转：拖拽松手后，若游戏自身的交互没有产生任何变化，就把对象反转再试一次。
     //
@@ -81,7 +82,7 @@ namespace ProbablyMouseTweaks.Targeting
 
                 // ② 正向补派发：原版松手不会把物品作用于机器的内部物品，这里补上。
                 //    放在指纹对比之前 —— 若它产生了变化，下面的对比自然会发现。
-                RightClickVanillaDrop.RightClickVanillaDrop.ApplyToMachineContents(
+                TriggerKeyApply.ApplyToMachineContents(
                     context.Items, context.Target);
 
                 // ③ 反转判断：有变化说明正向已生效，不插手。
