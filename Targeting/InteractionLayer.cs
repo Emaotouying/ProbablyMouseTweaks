@@ -14,6 +14,21 @@ namespace ProbablyMouseTweaks.Targeting
     // ⚠️ 本文件不要 using Il2CppSystem.Collections.Generic。
     internal static class InteractionLayer
     {
+        // 目标未被作用过时执行一次交互（含 flag 去重与打标）；返回有没有发生变化。
+        // flag 由调用方在"本轮结束"时用 ItemStateTracker.ClearFlags 清理。
+        internal static bool TryApply(GameItem item, GameItem target)
+        {
+            if (ItemStateTracker.IsFlagged(target))
+                return false;
+
+            bool changed = Apply(
+                new System.Collections.Generic.List<GameItem> { item },
+                new System.Collections.Generic.List<GameItem> { target });
+
+            ItemStateTracker.Flag(target);
+            return changed;
+        }
+
         // 执行 a 与 b 之间的交互；返回**有没有任何一步产生了变化**。
         internal static bool Apply(
             System.Collections.Generic.List<GameItem> a,

@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using HarmonyLib;
 using Il2Cpp;
 using ProbablyMouseTweaks.Core;
@@ -16,6 +15,9 @@ namespace ProbablyMouseTweaks.Features
         private static GameItem _dragged;  // 本轮的拖拽物品
         private static int _lastPressFrame = -1;   // 同帧去重（一次按下会收到多个 press 事件）
 
+        // 本轮按住期间是否发生过交互（供松手路线判断是否需要拦截）。
+        internal static bool Changed => _changed;
+
         // 每帧调用（挂在 ItemMouseDragHandler.OnEventUpdate 上）：按住期间持续施加交互。
         internal static void OnFrame()
         {
@@ -31,11 +33,7 @@ namespace ProbablyMouseTweaks.Features
                 return;
 
             if (!_started)
-            {
-                _started = true;
-                _dragged = item;
-                _changed = false;
-            }
+                StartHold(item);
 
             Apply(item);
         }
@@ -43,18 +41,12 @@ namespace ProbablyMouseTweaks.Features
         // 按键按下时调用（挂在 ItemMouseDragHandler.OnEventPress 上）：抵消原版在按下时做的翻转。
         internal static void OnPress()
         {
-            if (UI.KeyBindPanel.IsBlockingInput)
+            if (!IsPressKeyHit())
                 return;
-            if (!IsKeyDown(ModConfig.TriggerKey))
-                return;
-            if (ModConfig.TriggerKey != KeyCode.Mouse1)
-                return;
-            if (_lastPressFrame == Time.frameCount)
-                return;
+
             _lastPressFrame = Time.frameCount;
 
-            GameItem item = SourceProvider.ResolveDrag();
-            if (item == null)
+            if (SourceProvider.ResolveDrag() == null)
                 return;
 
             _flipUndone = true;
@@ -62,16 +54,47 @@ namespace ProbablyMouseTweaks.Features
         }
 
         // 手势结束时调用（挂在 ItemMouseDragHandler.OnEventRelease 上）：
-        // 本轮没有产生交互就把原版的翻转放行；随后清理本轮状态。
+        // 没产生交互就把原版翻转放行，然后清理本轮状态。
         internal static void Reset()
         {
-            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            if (IsTriggerHeld() && drag != null && drag.IsDraggingItem)
+            if (IsGestureAlive())
                 return;
 
-            if (_dragged != null && _flipUndone && !_changed)
+            if (ShouldReleaseFlip())
                 Flip();
 
+            EndHold();
+        }
+
+        // 触发键是否刚刚按下：右键、界面未阻塞、本帧还未处理过。
+        private static bool IsPressKeyHit() =>
+            !UI.KeyBindPanel.IsBlockingInput
+            && ModConfig.TriggerKey == KeyCode.Mouse1
+            && _lastPressFrame != Time.frameCount
+            && IsKeyDown(ModConfig.TriggerKey);
+
+        // 手势是否还没结束：触发键仍按住、拖拽仍在进行。
+        private static bool IsGestureAlive()
+        {
+            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
+            return IsTriggerHeld() && drag != null && drag.IsDraggingItem;
+        }
+
+        // 本轮没产生交互 → 应把原版翻转放行。
+        private static bool ShouldReleaseFlip() =>
+            _dragged != null && _flipUndone && !_changed;
+
+        // 记下本轮按住的拖拽物品，并重置交互记录。
+        private static void StartHold(GameItem item)
+        {
+            _started = true;
+            _dragged = item;
+            _changed = false;
+        }
+
+        // 清理本轮状态。
+        private static void EndHold()
+        {
             _started = false;
             _dragged = null;
             _changed = false;
@@ -88,23 +111,16 @@ namespace ProbablyMouseTweaks.Features
             if (target == null)
                 return;
 
-            bool changed = false;
-            if (!ItemStateTracker.IsFlagged(target))
-            {
-                changed = InteractionLayer.Apply(
-                    new List<GameItem> { item },
-                    new List<GameItem> { target });
-                if (changed)
-                    _changed = true;
-            }
+            bool changed = InteractionLayer.TryApply(item, target);
+
+            if (changed)
+                _changed = true;
 
             RefreshFakeReal(item);
 
-            // 内容有变化时重建 innate 贴图层（拖拽中 Validate 被拦，水贴图颜色要它才更新）。
+            // 有变化才重建 innate 贴图层（拖拽中 Validate 被拦，水贴图颜色要它才更新）。
             if (changed)
                 RefreshInnate(item);
-
-            ItemStateTracker.Flag(target);
         }
 
         // 重算物品的虚拟贴图显示状态。
