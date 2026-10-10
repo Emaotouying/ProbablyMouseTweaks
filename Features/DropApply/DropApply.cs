@@ -4,53 +4,76 @@ using UnityEngine;
 
 namespace ProbablyMouseTweaks.Features
 {
-    // 松手路线：左键松手时接管原版的放下处理（EndDrag），手动执行：
-    //   ① 放入容器（TryAcceptAll）—— 放进生效就到此为止
-    //   ② 物体逻辑交互（InteractionLayer：正向 / 逆向 / 拆机器）—— 没放进才执行
-    //   ③ 收尾（结束拖拽）
-    //
-    // 之所以拦 EndDrag 而不是 GameItem.Target：目标为机器时原版在 MayTarget 门禁
-    // 就退出、根本不会调 Target —— 必须从更上层接管才能覆盖这类场景。
+    // 松手路线：不拦断原版流程（EndDrag），只在流程结束后检查"原版有没有产生变化" ——
+    //   没变化 → 执行我们的交互（InteractionLayer.TryApply）；
+    //   有变化 → 采用原版的结果（包含"放进生效"的互斥）。
+    // 被其它 mod 拦断时（runOriginal = false）全程让位，不做任何事。
+    // 例外：拖拽中触发键已有效交互过（DragChanged）→ 拦截原版这一步 target（防重复）。
     internal static class DropApply
     {
-        // 左键松手时调用（挂在 ItemMouseDragHandler.EndDrag 的 Prefix）。
-        // 返回 false 拦截原版；不是左键松手 / 没有拖拽物 / 没有目标时放行。
-        internal static bool SuppressNativeEndDrag()
+        private static bool _active;       // 本次松手是否在跟踪中（EndDrag 执行期间）
+        private static GameItem _source;   // 拖拽物
+        private static GameItem _target;   // 光标下的目标
+        private static string _before;     // 松手流程开始时的指纹
+
+        // 松手流程开始（挂在 EndDrag 的 Prefix）：记录拖拽物 / 目标 / 指纹。
+        // runOriginal 为 false 表示原方法已被其它补丁拦断 —— 不跟踪（让位）。
+        internal static void EnterDrop(bool runOriginal)
         {
+            if (!runOriginal)
+                return;
+
             if (!Input.GetMouseButtonUp(0))
-                return true;
+            {
+                // 非左键松手的结束（界面重置等）→ 本轮拖拽作废，清掉交互记录。
+                TriggerKeyHooks.ClearDragChanged();
+                return;
+            }
 
             GameItem source = SourceProvider.ResolveDrag();
             GameItem target = CurrentTarget();
             if (source == null || target == null || source.Pointer == target.Pointer)
-                return true;
+                return;
 
-            // 放入容器；放进生效就不再交互（放进后再交互会作用到"刚放进去的自己"上）。
-            string before = ItemStateTracker.Fingerprint(source);
-            target.TryAcceptAll(source);
-            bool placed = ItemStateTracker.Fingerprint(source) != before;
-
-            // 拖拽中用触发键交互过 → 松手不再重复作用。
-            if (!placed && !TriggerKeyApply.Changed)
-                InteractionLayer.TryApply(source, target);
-
-            CancelDrag();
-            return false;
+            _active = true;
+            _source = source;
+            _target = target;
+            _before = ItemStateTracker.Fingerprint(source);
         }
+
+        // 松手流程结束（挂在 EndDrag 的 Postfix）：原版没产生变化时才执行我们的交互。
+        // runOriginal 为 false（被其它补丁拦断）→ 让位，什么都不做。
+        internal static void ExitDrop(bool runOriginal)
+        {
+            if (!_active)
+                return;
+
+            _active = false;
+
+            if (!runOriginal)
+                return;
+
+            // 本轮拖拽中用触发键交互过 → 松手不再重复作用。
+            if (TriggerKeyHooks.DragChanged)
+                return;
+
+            // 原版流程已经产生了变化 → 采用原版的结果。
+            if (ItemStateTracker.Fingerprint(_source) != _before)
+                return;
+
+            InteractionLayer.TryApply(_source, _target);
+        }
+
+        // 松手流程中、且本轮拖拽用触发键交互过（DragChanged）时，拦截原版这一步 target（防重复）。
+        // 返回 true 表示应拦截；其余情况一律放行。
+        internal static bool SuppressTarget() =>
+            _active && TriggerKeyHooks.DragChanged;
 
         // 光标下的目标（由游戏每帧算好）。
         private static GameItem CurrentTarget()
         {
             ItemMouseDragHandler drag = ItemMouseDragHandler.current;
             return drag == null ? null : drag.lastItem;
-        }
-
-        // 收尾：结束本次拖拽（恢复显示、清理状态）。
-        private static void CancelDrag()
-        {
-            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            if (drag != null)
-                drag.Cancel();
         }
     }
 }

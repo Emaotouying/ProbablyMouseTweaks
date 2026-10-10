@@ -16,23 +16,29 @@ namespace ProbablyMouseTweaks.Targeting
     {
         // 目标未被作用过时执行一次交互（含 flag 去重与打标）；返回有没有发生变化。
         // flag 由调用方在"本轮结束"时用 ItemStateTracker.ClearFlags 清理。
+        // 两个都是机器时，拆分机器时排除电池（玩家交互两台机器基本不是为了互换电池）。
         internal static bool TryApply(GameItem item, GameItem target)
         {
             if (ItemStateTracker.IsFlagged(target))
                 return false;
 
+            bool excludeBattery = MachineItemProvider.IsMachine(item) && MachineItemProvider.IsMachine(target);
+
             bool changed = Apply(
                 new System.Collections.Generic.List<GameItem> { item },
-                new System.Collections.Generic.List<GameItem> { target });
+                new System.Collections.Generic.List<GameItem> { target },
+                excludeBattery);
 
             ItemStateTracker.Flag(target);
             return changed;
         }
 
         // 执行 a 与 b 之间的交互；返回**有没有任何一步产生了变化**。
+        // excludeBattery：拆分机器时排除电池（两个都是机器的场景）。
         internal static bool Apply(
             System.Collections.Generic.List<GameItem> a,
-            System.Collections.Generic.List<GameItem> b)
+            System.Collections.Generic.List<GameItem> b,
+            bool excludeBattery = false)
         {
             if (a == null || b == null || a.Count == 0 || b.Count == 0)
                 return false;
@@ -41,12 +47,12 @@ namespace ProbablyMouseTweaks.Targeting
 
             if (ItemInteraction.ApplyPairs(a, b))
                 return true;
-            if (mayHaveMachine && ItemInteraction.ApplyPairs(ExpandMachines(a), ExpandMachines(b)))
+            if (mayHaveMachine && ItemInteraction.ApplyPairs(ExpandMachines(a, excludeBattery), ExpandMachines(b, excludeBattery)))
                 return true;
             if (ItemInteraction.ApplyPairs(b, a))
                 return true;
             if (mayHaveMachine)
-                return ItemInteraction.ApplyPairs(ExpandMachines(b), ExpandMachines(a));
+                return ItemInteraction.ApplyPairs(ExpandMachines(b, excludeBattery), ExpandMachines(a, excludeBattery));
 
             return false;
         }
@@ -62,8 +68,10 @@ namespace ProbablyMouseTweaks.Targeting
         }
 
         // 机器换成它内部的物品；非机器原样保留。
+        // excludeBattery：拆出的内部物品里跳过电池。
         private static System.Collections.Generic.List<GameItem> ExpandMachines(
-            System.Collections.Generic.List<GameItem> items)
+            System.Collections.Generic.List<GameItem> items,
+            bool excludeBattery)
         {
             var result = new System.Collections.Generic.List<GameItem>(items.Count);
 
@@ -74,9 +82,22 @@ namespace ProbablyMouseTweaks.Targeting
                     continue;
 
                 if (MachineItemProvider.IsMachine(item))
-                    result.AddRange(MachineItemProvider.GetContainedItems(item));
+                {
+                    System.Collections.Generic.List<GameItem> inner =
+                        MachineItemProvider.GetContainedItems(item);
+
+                    for (int j = 0; j < inner.Count; j++)
+                    {
+                        if (excludeBattery && inner[j].IsTag("power_source_item"))
+                            continue;
+
+                        result.Add(inner[j]);
+                    }
+                }
                 else
+                {
                     result.Add(item);
+                }
             }
 
             return result;

@@ -10,13 +10,10 @@ namespace ProbablyMouseTweaks.Features
     internal static class TriggerKeyApply
     {
         private static bool _started;      // 本轮按住是否已开始
-        private static bool _changed;      // 本轮有没有产生过交互
+        private static bool _changed;      // 本次按住有没有产生过交互（按住级：翻转判断用）
         private static bool _flipUndone;   // 本轮是否已抵消过原版的翻转
         private static GameItem _dragged;  // 本轮的拖拽物品
         private static int _lastPressFrame = -1;   // 同帧去重（一次按下会收到多个 press 事件）
-
-        // 本轮按住期间是否发生过交互（供松手路线判断是否需要拦截）。
-        internal static bool Changed => _changed;
 
         // 每帧调用（挂在 ItemMouseDragHandler.OnEventUpdate 上）：按住期间持续施加交互。
         internal static void OnFrame()
@@ -92,7 +89,7 @@ namespace ProbablyMouseTweaks.Features
             _changed = false;
         }
 
-        // 清理本轮状态。
+        // 清理本轮状态（拖拽级的 `_dragChanged` 由 TriggerKeyHooks 在左键按下 / 松开时清理）。
         private static void EndHold()
         {
             _started = false;
@@ -114,7 +111,10 @@ namespace ProbablyMouseTweaks.Features
             bool changed = InteractionLayer.TryApply(item, target);
 
             if (changed)
+            {
                 _changed = true;
+                TriggerKeyHooks.MarkDragChanged();
+            }
 
             RefreshFakeReal(item);
 
