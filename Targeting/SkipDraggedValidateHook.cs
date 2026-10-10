@@ -1,7 +1,7 @@
 using HarmonyLib;
 using Il2Cpp;
 
-namespace ProbablyMouseTweaks.Entry
+namespace ProbablyMouseTweaks.Targeting
 {
     // 跳过「正在被拖拽的那个元素」的贴图刷新。
     //

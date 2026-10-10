@@ -1,7 +1,7 @@
 using HarmonyLib;
 using Il2Cpp;
 
-namespace ProbablyMouseTweaks.Entry
+namespace ProbablyMouseTweaks.Features
 {
     // 装备工具路线的两个挂载点。
     //
@@ -14,10 +14,10 @@ namespace ProbablyMouseTweaks.Entry
             if (UI.KeyBindPanel.IsBlockingInput)
                 return;
 
-            Features.EquipBrush.OnFrame();
+            EquipBrush.OnFrame();
         }
 
-        internal static bool OnPress() => Features.EquipBrush.SuppressNativePress();
+        internal static bool OnPress() => EquipBrush.SuppressNativePress();
     }
 
     [HarmonyPatch(typeof(ItemSelectHandler), nameof(ItemSelectHandler.OnEventUpdate))]

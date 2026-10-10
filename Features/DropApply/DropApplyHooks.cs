@@ -1,7 +1,7 @@
 using HarmonyLib;
 using Il2Cpp;
 
-namespace ProbablyMouseTweaks.Entry
+namespace ProbablyMouseTweaks.Features
 {
     // 松手路线的挂载点：拦截原版的结束拖拽处理（EndDrag），
     // 放入容器 / 物体逻辑交互改由我们手动执行。
@@ -9,6 +9,6 @@ namespace ProbablyMouseTweaks.Entry
     [HarmonyWrapSafe]
     internal static class EndDragHook
     {
-        private static bool Prefix() => Features.DropApply.SuppressNativeEndDrag();
+        private static bool Prefix() => DropApply.SuppressNativeEndDrag();
     }
 }

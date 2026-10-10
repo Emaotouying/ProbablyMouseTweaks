@@ -1,7 +1,7 @@
 using HarmonyLib;
 using Il2Cpp;
 
-namespace ProbablyMouseTweaks.Entry
+namespace ProbablyMouseTweaks.Features
 {
     // 触发键的三个挂载点。
     //
@@ -10,17 +10,17 @@ namespace ProbablyMouseTweaks.Entry
     //   · `OnEventRelease` —— **松开时**：作为 reset 触发器
     internal static class TriggerKeyHooks
     {
-        internal static void OnPress() => Features.TriggerKeyApply.OnPress();
+        internal static void OnPress() => TriggerKeyApply.OnPress();
 
         internal static void OnFrame()
         {
             if (UI.KeyBindPanel.IsBlockingInput)
                 return;
 
-            Features.TriggerKeyApply.OnFrame();
+            TriggerKeyApply.OnFrame();
         }
 
-        internal static void OnRelease() => Features.TriggerKeyApply.Reset();
+        internal static void OnRelease() => TriggerKeyApply.Reset();
     }
 
     [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.OnEventPress))]
