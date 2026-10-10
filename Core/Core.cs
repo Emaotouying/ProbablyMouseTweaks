@@ -24,27 +24,18 @@ namespace ProbablyMouseTweaks.Core
             }
         }
 
-        // 逐帧处理：键位设置界面的输入（Home 呼出、按键捕获）+ 工具刷（按住左键移动连续作用）。
+        // 逐帧处理：键位设置界面的输入（Home 呼出、按键捕获）。
         public override void OnUpdate()
         {
             UI.KeyBindPanel.Tick();
-            Features.ToolBrush.Tick();
         }
 
-        // 键盘触发键的轮询检测。
-        // 游戏只为 keyListeners 里的按键派发 OnEventPress，键盘键不在其中，
-        // 故这里在帧末（晚于游戏自身的处理）补一次检测。
-        public override void OnLateUpdate() => Features.TriggerKeyApply.Poll();
+        // 帧末统一刷新表现层 ——
+        // 放在这里保证贴图反映的是本帧所有交互之后的最终状态。
+        public override void OnLateUpdate() => Targeting.ItemVisuals.Flush();
 
         // 键位设置界面的绘制。异常兜底在 KeyBindPanel 内部，这里不重复处理。
         public override void OnGUI() => UI.KeyBindPanel.OnGUI();
 
-        public override void OnSceneWasLoaded(int buildIndex, string sceneName) =>
-            Entry.DragEntry.Reset();
-
-        public override void OnSceneWasUnloaded(int buildIndex, string sceneName) =>
-            Entry.DragEntry.Reset();
-
-        public override void OnDeinitializeMelon() => Entry.DragEntry.Reset();
     }
 }

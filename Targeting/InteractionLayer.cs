@@ -1,0 +1,70 @@
+using Il2Cpp;
+using ProbablyMouseTweaks.Machine;
+
+namespace ProbablyMouseTweaks.Targeting
+{
+    // 交互中间层 —— 三条链路（工具装配 / 单个拖拽 / 批量框选）最终都调这里。
+    //
+    // 因为游戏里有「机器标签」的物品，这里按四步依次尝试，任一步让指纹变化就停：
+    //   ① 正向          ② 正向 + 拆开机器
+    //   ③ 反向          ④ 反向 + 拆开机器
+    //
+    // 「有没有变化」由 ItemInteraction.ApplyPairs 回报（它对比的指纹含机器内部物品）。
+    //
+    // ⚠️ 本文件不要 using Il2CppSystem.Collections.Generic。
+    internal static class InteractionLayer
+    {
+        // 执行 a 与 b 之间的交互；返回**有没有任何一步产生了变化**。
+        internal static bool Apply(
+            System.Collections.Generic.List<GameItem> a,
+            System.Collections.Generic.List<GameItem> b)
+        {
+            if (a == null || b == null || a.Count == 0 || b.Count == 0)
+                return false;
+
+            bool mayHaveMachine = HasMachine(a) || HasMachine(b);
+
+            if (ItemInteraction.ApplyPairs(a, b))
+                return true;
+            if (mayHaveMachine && ItemInteraction.ApplyPairs(ExpandMachines(a), ExpandMachines(b)))
+                return true;
+            if (ItemInteraction.ApplyPairs(b, a))
+                return true;
+            if (mayHaveMachine)
+                return ItemInteraction.ApplyPairs(ExpandMachines(b), ExpandMachines(a));
+
+            return false;
+        }
+
+        private static bool HasMachine(System.Collections.Generic.List<GameItem> items)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (MachineItemProvider.IsMachine(items[i]))
+                    return true;
+            }
+            return false;
+        }
+
+        // 机器换成它内部的物品；非机器原样保留。
+        private static System.Collections.Generic.List<GameItem> ExpandMachines(
+            System.Collections.Generic.List<GameItem> items)
+        {
+            var result = new System.Collections.Generic.List<GameItem>(items.Count);
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                GameItem item = items[i];
+                if (item == null)
+                    continue;
+
+                if (MachineItemProvider.IsMachine(item))
+                    result.AddRange(MachineItemProvider.GetContainedItems(item));
+                else
+                    result.Add(item);
+            }
+
+            return result;
+        }
+    }
+}
