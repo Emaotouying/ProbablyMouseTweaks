@@ -30,10 +30,6 @@ namespace ProbablyMouseTweaks.Core
             UI.KeyBindPanel.Tick();
         }
 
-        // 帧末统一刷新表现层 ——
-        // 放在这里保证贴图反映的是本帧所有交互之后的最终状态。
-        public override void OnLateUpdate() => Targeting.ItemVisuals.Flush();
-
         // 键位设置界面的绘制。异常兜底在 KeyBindPanel 内部，这里不重复处理。
         public override void OnGUI() => UI.KeyBindPanel.OnGUI();
 
