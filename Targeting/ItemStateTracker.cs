@@ -9,7 +9,6 @@ namespace ProbablyMouseTweaks.Targeting
     //   · Fingerprints —— 64 位指纹（低 32 位 = 水量；高 32 位 = 其余状态的哈希）：
     //     前后各取一次、用 IsChanged 判断"这次交互到底有没有真的发生"。
     //     **覆盖机器 + 机器内部物品**：每个物品各一个值（内部变了，机器自身未必变）。
-    //   · DebugString —— 明文指纹（调试显示用，不参与判定）。
     //   · Flag / IsFlagged / ClearFlags —— 给对象打/查/清标记，按底层指针记录
     //
     // ⚠️ 本文件不要 using Il2CppSystem.Collections.Generic ——
@@ -137,84 +136,6 @@ namespace ProbablyMouseTweaks.Targeting
             for (int i = 0; i < value.Length; i++)
                 Mix(ref hash, (int)value[i]);
             Mix(ref hash, value.Length);
-        }
-
-        // ---------------------------------------------------------------- 明文指纹（调试）
-
-        // 明文指纹（调试显示用；判定走上面的 64 位指纹）。
-        internal static string DebugString(GameItem item)
-        {
-            var sb = new System.Text.StringBuilder();
-            AppendSelf(sb, item);
-
-            if (item != null && MachineItemProvider.IsMachine(item))
-            {
-                System.Collections.Generic.List<GameItem> inner =
-                    MachineItemProvider.GetContainedItems(item);
-                for (int i = 0; i < inner.Count; i++)
-                {
-                    sb.Append('|');
-                    AppendSelf(sb, inner[i]);
-                }
-            }
-
-            return sb.ToString();
-        }
-
-        // 单个物品**自身**的指纹（不含它的内容物）。
-        private static void AppendSelf(System.Text.StringBuilder sb, GameItem item)
-        {
-            if (item == null)
-            {
-                sb.Append("null");
-                return;
-            }
-
-            sb.Append(item.Pointer).Append('|');
-
-            GameItemElement element = item.TryCast<GameItemElement>();
-            sb.Append(element != null && element.IsDestroyed() ? "dead" : "alive").Append('|');
-            sb.Append(item.identifier).Append('|');
-
-            GameInventory parent = item.parentInventory;
-            sb.Append(parent == null ? "noinv" : parent.Pointer.ToString()).Append('|');
-
-            // 所属容器（机器等）。
-            // ⚠️ 仅凭 parentInventory 抓不到「物品被放进机器」这种变化 ——
-            //    实测：拖水容器到机器上松手，容器被放进机器，位置明显变了，
-            //    但旧指纹判定"没变化"，于是错误地走了反转（水倒进自己 → 水消失）。
-            GameItem owner = parent == null ? null : parent.GetParentItem();
-            sb.Append(owner == null ? "noroot" : owner.Pointer.ToString()).Append('|');
-
-            // ⚠️ 这里**不要**用 TryInventorySlot 取槽位下标 ——
-            //    它是一次网格搜索，实测 7 个物品时单次指纹要 6.6ms（1 个物品时仅 0.08ms），
-            //    批量场景下指纹要算 O(N×M) 次，会直接造成明显卡顿（实测 46ms/次）。
-            //    位置变化用上面两个便宜字段（parentInventory + 所属容器）判断即可。
-
-            TagSystem state = item.state;
-            Il2CppSystem.Collections.Generic.Dictionary<string, TagState> tags =
-                state == null ? null : state.dict;
-            if (tags == null)
-                return;
-
-            var keys = new System.Collections.Generic.List<string>();
-            foreach (var pair in tags)
-                keys.Add(pair.Key);
-            keys.Sort();
-
-            for (int i = 0; i < keys.Count; i++)
-            {
-                TagState tag = tags[keys[i]];
-                sb.Append(keys[i]).Append(':');
-                if (tag == null)
-                    sb.Append('?');
-                else
-                    sb.Append(tag.valueEnabled ? '1' : '0')
-                      .Append(',').Append(tag.valueInt)
-                      .Append(',').Append(tag.valueFloat)
-                      .Append(',').Append(tag.valueBool ? '1' : '0');
-                sb.Append(';');
-            }
         }
 
         // ---------------------------------------------------------------- 指纹验证
