@@ -20,15 +20,14 @@ namespace ProbablyMouseTweaks.Targeting
     [HarmonyWrapSafe]
     internal static class SkipDraggedValidateHook
     {
+        // 拖拽元素是否正在参与target函数
+        public static bool isDraggedTarget = false;
         private static bool Prefix(GameItemElement __instance) => !IsDragged(__instance);
 
         private static bool IsDragged(GameItemElement element)
         {
-            if (element == null)
-                return false;
-
             ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            if (drag == null)
+            if (drag == null || element == null || isDraggedTarget == false)
                 return false;
 
             GameItemElement dragged = drag.currentItem;

@@ -107,9 +107,9 @@ namespace ProbablyMouseTweaks.Features
             GameItem target = drag == null ? null : drag.lastItem;
             if (target == null)
                 return;
-
+            SkipDraggedValidateHook.isDraggedTarget = true;
             bool changed = InteractionLayer.TryApply(item, target);
-
+            SkipDraggedValidateHook.isDraggedTarget = false;
             if (changed)
             {
                 _changed = true;
