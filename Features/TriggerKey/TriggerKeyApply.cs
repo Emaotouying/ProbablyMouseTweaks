@@ -110,14 +110,12 @@ namespace ProbablyMouseTweaks.Features
             SkipDraggedValidateHook.isDraggedTarget = true;
             bool changed = InteractionLayer.TryApply(item, target);
             SkipDraggedValidateHook.isDraggedTarget = false;
+            RefreshFakeReal(item);
             if (changed)
             {
                 _changed = true;
                 TriggerKeyHooks.MarkDragChanged();
             }
-
-            RefreshFakeReal(item);
-
             // 有变化才重建 innate 贴图层（拖拽中 Validate 被拦，水贴图颜色要它才更新）。
             if (changed)
                 RefreshInnate(item);

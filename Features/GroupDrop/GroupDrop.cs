@@ -14,7 +14,7 @@ namespace ProbablyMouseTweaks.Features
         private static bool _active;       // 本次框选松手是否在跟踪中（OnEventRelease 执行期间）
         private static System.Collections.Generic.List<GameItem> _sources;   // 框选的物品
         private static GameItem _target;   // 悬停的目标
-        private static string _before;     // 松手流程开始时的指纹（全部物品）
+        private static long[] _before;     // 松手流程开始时的指纹（全部物品）
 
         // 松手流程开始（挂在 OnEventRelease 的 Prefix）：记录框选物品 / 目标 / 指纹。
         // runOriginal 为 false 表示原方法已被其它补丁拦断 —— 不跟踪（让位）。
@@ -31,7 +31,7 @@ namespace ProbablyMouseTweaks.Features
             _active = true;
             _sources = sources;
             _target = target;
-            _before = Fingerprints(sources);
+            _before = ItemStateTracker.Fingerprints(sources);
         }
 
         // 松手流程结束（挂在 OnEventRelease 的 Postfix）：原版没产生变化时才执行我们的交互。
@@ -47,21 +47,12 @@ namespace ProbablyMouseTweaks.Features
                 return;
 
             // 原版流程已经产生了变化 → 采用原版的结果。
-            if (Fingerprints(_sources) != _before)
+            if (ItemStateTracker.IsChanged(_before, ItemStateTracker.Fingerprints(_sources)))
                 return;
 
             InteractionLayer.Apply(
                 _sources,
                 new System.Collections.Generic.List<GameItem> { _target });
-        }
-
-        // 全部物品的指纹（拼接成一个字符串）。
-        private static string Fingerprints(System.Collections.Generic.List<GameItem> items)
-        {
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < items.Count; i++)
-                sb.Append(ItemStateTracker.Fingerprint(items[i])).Append(';');
-            return sb.ToString();
         }
 
         // 悬停的目标物品（由游戏在拖拽期间更新）。

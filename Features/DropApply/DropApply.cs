@@ -14,7 +14,7 @@ namespace ProbablyMouseTweaks.Features
         private static bool _active;       // 本次松手是否在跟踪中（EndDrag 执行期间）
         private static GameItem _source;   // 拖拽物
         private static GameItem _target;   // 光标下的目标
-        private static string _before;     // 松手流程开始时的指纹
+        private static long[] _before;     // 松手流程开始时的指纹
 
         // 松手流程开始（挂在 EndDrag 的 Prefix）：记录拖拽物 / 目标 / 指纹。
         // runOriginal 为 false 表示原方法已被其它补丁拦断 —— 不跟踪（让位）。
@@ -38,7 +38,7 @@ namespace ProbablyMouseTweaks.Features
             _active = true;
             _source = source;
             _target = target;
-            _before = ItemStateTracker.Fingerprint(source);
+            _before = ItemStateTracker.Fingerprints(source);
         }
 
         // 松手流程结束（挂在 EndDrag 的 Postfix）：原版没产生变化时才执行我们的交互。
@@ -58,7 +58,7 @@ namespace ProbablyMouseTweaks.Features
                 return;
 
             // 原版流程已经产生了变化 → 采用原版的结果。
-            if (ItemStateTracker.Fingerprint(_source) != _before)
+            if (ItemStateTracker.IsChanged(_before, ItemStateTracker.Fingerprints(_source)))
                 return;
 
             InteractionLayer.TryApply(_source, _target);

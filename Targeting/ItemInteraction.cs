@@ -23,7 +23,8 @@ namespace ProbablyMouseTweaks.Targeting
             if (a == null || b == null)
                 return false;
 
-            string before = Snapshot(a, b);
+            long[] beforeA = ItemStateTracker.Fingerprints(a);
+            long[] beforeB = ItemStateTracker.Fingerprints(b);
 
             for (int i = 0; i < a.Count; i++)
             {
@@ -43,21 +44,8 @@ namespace ProbablyMouseTweaks.Targeting
                 }
             }
 
-            return Snapshot(a, b) != before;
-        }
-
-        // 两个列表全部物品的指纹（机器会连带它内部的物品）。
-        private static string Snapshot(
-            System.Collections.Generic.List<GameItem> a,
-            System.Collections.Generic.List<GameItem> b)
-        {
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < a.Count; i++)
-                sb.Append(ItemStateTracker.Fingerprint(a[i])).Append(';');
-            sb.Append('|');
-            for (int j = 0; j < b.Count; j++)
-                sb.Append(ItemStateTracker.Fingerprint(b[j])).Append(';');
-            return sb.ToString();
+            return ItemStateTracker.IsChanged(beforeA, ItemStateTracker.Fingerprints(a))
+                || ItemStateTracker.IsChanged(beforeB, ItemStateTracker.Fingerprints(b));
         }
 
         // 一对物品能否交互。判据与游戏原生拖放一致（物品层面那套）。
