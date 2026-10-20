@@ -29,7 +29,7 @@ namespace ProbablyMouseTweaks.Features
             if (target == null)
                 return;
 
-            InteractionLayer.TryApply(tool, target);
+            InteractionLayer.TryApply(tool, target, out _);
         }
 
         // 左键按下时调用（挂在 ItemSelectHandler.OnEventPress 的 Prefix）：

@@ -15,19 +15,30 @@ namespace ProbablyMouseTweaks.Targeting
     // （那些只刷贴图，不碰 RectTransform）。
     //
     // ⚠️ 只拦**拖拽中的那一个元素**，其它元素照常走原版 —— 否则整个界面的贴图都不刷了。
+    // ⚠️ 原版 `EndDrag` 执行期间放行（那里的刷新是松手收尾，拦了会"物品消失"）。
     // ⚠️ 实测撤掉本钩子后，连容器贴图都会归位 —— 说明它是"防止拖拽元素被重排"的必要手段。
     [HarmonyPatch(typeof(GameItemElement), "Validate")]
     [HarmonyWrapSafe]
     internal static class SkipDraggedValidateHook
     {
-        // 拖拽元素是否正在参与target函数
-        public static bool isDraggedTarget = false;
-        private static bool Prefix(GameItemElement __instance) => !IsDragged(__instance);
+        // 原版 EndDrag 执行期间：放行（那里的刷新用于松手收尾，拦了会"物品消失"）。
+        public static bool InEndDrag = false;
 
+        private static bool Prefix(GameItemElement __instance)
+        {
+            if (!IsDragged(__instance))
+                return true;
+
+            // 拦掉原版（它会重排 RectTransform 把物品归位），只补刷贴图。
+            __instance.ValidatePartialSprite();
+            return false;
+        }
+
+        // 拖拽中（且不在 EndDrag 收尾）→ 拦拖拽元素的 Validate。
         private static bool IsDragged(GameItemElement element)
         {
             ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            if (drag == null || element == null || isDraggedTarget == false)
+            if (drag == null || element == null || InEndDrag || !drag.IsDraggingItem)
                 return false;
 
             GameItemElement dragged = drag.currentItem;

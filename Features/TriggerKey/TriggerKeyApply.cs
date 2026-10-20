@@ -3,6 +3,7 @@ using Il2Cpp;
 using ProbablyMouseTweaks.Core;
 using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
+using ModConfig = ProbablyMouseTweaks.Core.ModConfig;   // 游戏 0.46D 新增 Il2Cpp.ModConfig，避免二义
 
 namespace ProbablyMouseTweaks.Features
 {
@@ -10,10 +11,10 @@ namespace ProbablyMouseTweaks.Features
     internal static class TriggerKeyApply
     {
         private static bool _started;      // 本轮按住是否已开始
-        private static bool _changed;      // 本次按住有没有产生过交互（按住级：翻转判断用）
         private static bool _flipUndone;   // 本轮是否已抵消过原版的翻转
         private static GameItem _dragged;  // 本轮的拖拽物品
         private static int _lastPressFrame = -1;   // 同帧去重（一次按下会收到多个 press 事件）
+        private static bool _interacted;           // 本轮是否派发过交互（与指纹变化无关，翻转放行用）
 
         // 每帧调用（挂在 ItemMouseDragHandler.OnEventUpdate 上）：按住期间持续施加交互。
         internal static void OnFrame()
@@ -77,16 +78,21 @@ namespace ProbablyMouseTweaks.Features
             return IsTriggerHeld() && drag != null && drag.IsDraggingItem;
         }
 
-        // 本轮没产生交互 → 应把原版翻转放行。
-        private static bool ShouldReleaseFlip() =>
-            _dragged != null && _flipUndone && !_changed;
+        // 本轮没派发过交互 → 应把原版翻转放行。
+        private static bool ShouldReleaseFlip()
+        {
+            if (_dragged == null || !_flipUndone)
+                return false;
+
+            return !_interacted;
+        }
 
         // 记下本轮按住的拖拽物品，并重置交互记录。
         private static void StartHold(GameItem item)
         {
             _started = true;
             _dragged = item;
-            _changed = false;
+            _interacted = false;
         }
 
         // 清理本轮状态（拖拽级的 `_dragChanged` 由 TriggerKeyHooks 在左键按下 / 松开时清理）。
@@ -94,7 +100,7 @@ namespace ProbablyMouseTweaks.Features
         {
             _started = false;
             _dragged = null;
-            _changed = false;
+            _interacted = false;
             _flipUndone = false;
 
             ItemStateTracker.ClearFlags();
@@ -107,18 +113,16 @@ namespace ProbablyMouseTweaks.Features
             GameItem target = drag == null ? null : drag.lastItem;
             if (target == null)
                 return;
-            SkipDraggedValidateHook.isDraggedTarget = true;
-            bool changed = InteractionLayer.TryApply(item, target);
-            SkipDraggedValidateHook.isDraggedTarget = false;
-            RefreshFakeReal(item);
+
+            bool changed = InteractionLayer.TryApply(item, target, out bool interacted);
+            if (interacted)
+                _interacted = true;
+            RefreshFakeReal(item);            // 每帧重算虚拟贴图
             if (changed)
-            {
-                _changed = true;
+                RefreshInnate(item);          // 有变化才重建 innate 水层
+
+            if (changed)
                 TriggerKeyHooks.MarkDragChanged();
-            }
-            // 有变化才重建 innate 贴图层（拖拽中 Validate 被拦，水贴图颜色要它才更新）。
-            if (changed)
-                RefreshInnate(item);
         }
 
         // 重算物品的虚拟贴图显示状态。

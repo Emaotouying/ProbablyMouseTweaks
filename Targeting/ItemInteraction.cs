@@ -15,11 +15,15 @@ namespace ProbablyMouseTweaks.Targeting
     internal static class ItemInteraction
     {
         // 执行 A × B 的全部两两交互；返回**有没有发生指纹变化**。
+        // interacted：是否有任何一对通过了门禁（Target 被派发过），与指纹变化无关。
         // （派发前后各取一次全部物品的指纹对比，指纹含机器内部物品。）
         internal static bool ApplyPairs(
             System.Collections.Generic.List<GameItem> a,
-            System.Collections.Generic.List<GameItem> b)
+            System.Collections.Generic.List<GameItem> b,
+            out bool interacted)
         {
+            interacted = false;
+
             if (a == null || b == null)
                 return false;
 
@@ -40,6 +44,7 @@ namespace ProbablyMouseTweaks.Targeting
                     if (!CanApply(source, target))
                         continue;
 
+                    interacted = true;
                     source.Target(target);
                 }
             }

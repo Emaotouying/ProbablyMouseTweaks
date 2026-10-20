@@ -52,7 +52,8 @@ namespace ProbablyMouseTweaks.Features
 
             InteractionLayer.Apply(
                 _sources,
-                new System.Collections.Generic.List<GameItem> { _target });
+                new System.Collections.Generic.List<GameItem> { _target },
+                out _);
         }
 
         // 悬停的目标物品（由游戏在拖拽期间更新）。

@@ -61,7 +61,7 @@ namespace ProbablyMouseTweaks.Features
             if (ItemStateTracker.IsChanged(_before, ItemStateTracker.Fingerprints(_source)))
                 return;
 
-            InteractionLayer.TryApply(_source, _target);
+            InteractionLayer.TryApply(_source, _target, out _);
         }
 
         // 松手流程中、且本轮拖拽用触发键交互过（DragChanged）时，拦截原版这一步 target（防重复）。

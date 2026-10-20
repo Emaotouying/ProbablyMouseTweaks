@@ -1,5 +1,6 @@
 using HarmonyLib;
 using Il2Cpp;
+using ProbablyMouseTweaks.Targeting;
 
 namespace ProbablyMouseTweaks.Features
 {
@@ -8,9 +9,17 @@ namespace ProbablyMouseTweaks.Features
     //   · `GameItem.Target` —— 触发键已交互过的松手，拦截原版这一步交互（防重复）
     internal static class DropApplyHooks
     {
-        internal static void Enter(bool runOriginal) => DropApply.EnterDrop(runOriginal);
+        internal static void Enter(bool runOriginal)
+        {
+            SkipDraggedValidateHook.InEndDrag = true;
+            DropApply.EnterDrop(runOriginal);
+        }
 
-        internal static void Exit(bool runOriginal) => DropApply.ExitDrop(runOriginal);
+        internal static void Exit(bool runOriginal)
+        {
+            SkipDraggedValidateHook.InEndDrag = false;
+            DropApply.ExitDrop(runOriginal);
+        }
 
         internal static bool OnTarget() => DropApply.SuppressTarget();
     }

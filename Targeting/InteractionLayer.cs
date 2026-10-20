@@ -15,10 +15,13 @@ namespace ProbablyMouseTweaks.Targeting
     internal static class InteractionLayer
     {
         // 目标未被作用过时执行一次交互（含 flag 去重与打标）；返回有没有发生变化。
+        // interacted：是否派发过交互（门禁通过），与"指纹有没有变化"无关。
         // flag 由调用方在"本轮结束"时用 ItemStateTracker.ClearFlags 清理。
         // 两个都是机器时，拆分机器时排除电池（玩家交互两台机器基本不是为了互换电池）。
-        internal static bool TryApply(GameItem item, GameItem target)
+        internal static bool TryApply(GameItem item, GameItem target, out bool interacted)
         {
+            interacted = false;
+
             if (ItemStateTracker.IsFlagged(target))
                 return false;
 
@@ -27,6 +30,7 @@ namespace ProbablyMouseTweaks.Targeting
             bool changed = Apply(
                 new System.Collections.Generic.List<GameItem> { item },
                 new System.Collections.Generic.List<GameItem> { target },
+                out interacted,
                 excludeBattery);
 
             ItemStateTracker.Flag(target);
@@ -34,25 +38,47 @@ namespace ProbablyMouseTweaks.Targeting
         }
 
         // 执行 a 与 b 之间的交互；返回**有没有任何一步产生了变化**。
+        // interacted：是否有任何一步派发过交互（门禁通过）。
         // excludeBattery：拆分机器时排除电池（两个都是机器的场景）。
         internal static bool Apply(
             System.Collections.Generic.List<GameItem> a,
             System.Collections.Generic.List<GameItem> b,
+            out bool interacted,
             bool excludeBattery = false)
         {
+            interacted = false;
+
             if (a == null || b == null || a.Count == 0 || b.Count == 0)
                 return false;
 
             bool mayHaveMachine = HasMachine(a) || HasMachine(b);
 
-            if (ItemInteraction.ApplyPairs(a, b))
+            bool forward = ItemInteraction.ApplyPairs(a, b, out bool forwardInteracted);
+            interacted |= forwardInteracted;
+            if (forward)
                 return true;
-            if (mayHaveMachine && ItemInteraction.ApplyPairs(ExpandMachines(a, excludeBattery), ExpandMachines(b, excludeBattery)))
-                return true;
-            if (ItemInteraction.ApplyPairs(b, a))
-                return true;
+
             if (mayHaveMachine)
-                return ItemInteraction.ApplyPairs(ExpandMachines(b, excludeBattery), ExpandMachines(a, excludeBattery));
+            {
+                bool forwardMachines = ItemInteraction.ApplyPairs(
+                    ExpandMachines(a, excludeBattery), ExpandMachines(b, excludeBattery), out bool forwardMachineInteracted);
+                interacted |= forwardMachineInteracted;
+                if (forwardMachines)
+                    return true;
+            }
+
+            bool reverse = ItemInteraction.ApplyPairs(b, a, out bool reverseInteracted);
+            interacted |= reverseInteracted;
+            if (reverse)
+                return true;
+
+            if (mayHaveMachine)
+            {
+                bool reverseMachines = ItemInteraction.ApplyPairs(
+                    ExpandMachines(b, excludeBattery), ExpandMachines(a, excludeBattery), out bool reverseMachineInteracted);
+                interacted |= reverseMachineInteracted;
+                return reverseMachines;
+            }
 
             return false;
         }
