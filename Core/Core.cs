@@ -1,7 +1,7 @@
 using System;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(ProbablyMouseTweaks.Core.Core), "ProbablyMouseTweaks", "2.1.1", "ZhiGeBaiShui")]
+[assembly: MelonInfo(typeof(ProbablyMouseTweaks.Core.Core), "ProbablyMouseTweaks", "2.1.2", "ZhiGeBaiShui")]
 [assembly: MelonGame]
 
 namespace ProbablyMouseTweaks.Core

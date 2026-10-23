@@ -29,6 +29,10 @@ namespace ProbablyMouseTweaks.Features
             if (target == null)
                 return;
 
+            // UI 门禁：光标下最上层不是目标时挡（防 lastItem 冻结导致的误施加）。
+            if (ShouldBlock(target))
+                return;
+
             InteractionLayer.TryApply(tool, target, out _);
         }
 
@@ -45,6 +49,26 @@ namespace ProbablyMouseTweaks.Features
 
         // 左键是否按住。
         private static bool IsBrushHeld() => Input.GetMouseButton(0);
+
+        // UI 门禁：光标下最上层不是目标 → 挡（UI 遮挡 / 空白处 / 别的元素）。
+        private static bool ShouldBlock(GameItem target)
+        {
+            GameItem hit = RaycastItem(target);
+            return hit == null || hit.Pointer != target.Pointer;
+        }
+
+        // 光标下最上层的物品（与游戏 OnEventUpdate 同一函数）；泛型实例化失败时返回 fallback（放行，保工具刷可用）。
+        private static GameItem RaycastItem(GameItem fallback)
+        {
+            try
+            {
+                return RenderHandler.RaycastElement<GameItemElement>((Vector2)Input.mousePosition);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
 
         // 光标下的目标（由游戏每帧算好）。
         private static GameItem CurrentTarget()
