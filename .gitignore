@@ -8,6 +8,8 @@ obj/
 *.user
 *.suo
 Assembly-CSharp.dll
+dist/
+*.bak
 .workbuddy-ai/
 generated-images/
 非代码材料整理/
