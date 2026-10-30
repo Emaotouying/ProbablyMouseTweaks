@@ -1,5 +1,4 @@
 using HarmonyLib;
-using Il2Cpp;
 using ProbablyMouseTweaks.Targeting;
 
 namespace ProbablyMouseTweaks.Features
@@ -25,7 +24,6 @@ namespace ProbablyMouseTweaks.Features
     }
 
     [HarmonyPatch(typeof(ItemMouseDragHandler), "EndDrag")]
-    [HarmonyWrapSafe]
     internal static class EndDragHook
     {
         private static void Prefix(bool __runOriginal) => DropApplyHooks.Enter(__runOriginal);
@@ -35,9 +33,8 @@ namespace ProbablyMouseTweaks.Features
 
     // 触发键已交互过的松手：拦截原版这一步交互（防重复）。
     // 设最后执行 —— 若有其他 mod 也补丁此函数，让他们先跑，把拦截的影响面压到最小。
-    [HarmonyPatch(typeof(GameItem), nameof(GameItem.Target))]
+    [HarmonyPatch(typeof(GameItem), "Target")]
     [HarmonyPriority(Priority.Last)]
-    [HarmonyWrapSafe]
     internal static class GameItemTargetHook
     {
         private static bool Prefix() => !DropApplyHooks.OnTarget();

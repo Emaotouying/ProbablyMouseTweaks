@@ -1,5 +1,4 @@
 using HarmonyLib;
-using Il2Cpp;
 
 namespace ProbablyMouseTweaks.Features
 {
@@ -20,15 +19,13 @@ namespace ProbablyMouseTweaks.Features
         internal static bool OnPress() => EquipBrush.SuppressNativePress();
     }
 
-    [HarmonyPatch(typeof(ItemSelectHandler), nameof(ItemSelectHandler.OnEventUpdate))]
-    [HarmonyWrapSafe]
+    [HarmonyPatch(typeof(ItemSelectHandler), "OnEventUpdate")]
     internal static class EquipBrushFrameHook
     {
         private static void Postfix() => EquipBrushHooks.OnFrame();
     }
 
-    [HarmonyPatch(typeof(ItemSelectHandler), nameof(ItemSelectHandler.OnEventPress))]
-    [HarmonyWrapSafe]
+    [HarmonyPatch(typeof(ItemSelectHandler), "OnEventPress")]
     internal static class EquipBrushPressHook
     {
         private static bool Prefix() => EquipBrushHooks.OnPress();

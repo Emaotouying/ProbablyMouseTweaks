@@ -1,6 +1,4 @@
 using System;
-using Il2Cpp;
-using Il2CppSystem.Collections.Generic;
 
 namespace ProbablyMouseTweaks.Machine
 {
@@ -14,7 +12,7 @@ namespace ProbablyMouseTweaks.Machine
     // 实现：机器内部是图结构（GameItem → PixelWindow → GameInventory → ...），
     //       从 machine.children 递归收集，不写死层级，故机器种类变化也能取到物品。
     //
-    // 注意：本文件 using 了 Il2CppSystem.Collections.Generic（游戏的 List），
+    // 注意：本文件 using 了 System.Collections.Generic（游戏的 List），
     //       因此对外返回的 .NET List 必须写全名 System.Collections.Generic.List<T>。
     internal static class MachineItemProvider
     {
@@ -37,7 +35,7 @@ namespace ProbablyMouseTweaks.Machine
                 return collector.Items;
 
             // 主路径：children 图。实测机器内容物正是挂在这里。
-            List<GraphNodeStorage> children = machine.children;
+            System.Collections.Generic.List<GraphNodeStorage> children = machine.children;
             if (children != null)
             {
                 for (int i = 0; i < children.Count; i++)
@@ -47,7 +45,7 @@ namespace ProbablyMouseTweaks.Machine
             // 兜底：个别机器的内容物可能只挂在 contentWindow 下；重叠部分由 Collector 按指针去重。
             PixelWindow contentWindow = machine.contentWindow;
             if (contentWindow != null)
-                collector.Walk(contentWindow.TryCast<GraphNodeStorage>(), 0);
+                collector.Walk(contentWindow as GraphNodeStorage, 0);
 
             return collector.Items;
         }
@@ -70,7 +68,7 @@ namespace ProbablyMouseTweaks.Machine
             if (item.IsTag(MachineTag))
                 return true;
 
-            List<string> types = item.itemTypes;
+            System.Collections.Generic.List<string> types = item.itemTypes;
             if (types == null)
                 return false;
 
@@ -89,7 +87,7 @@ namespace ProbablyMouseTweaks.Machine
                 return false;
 
             // IsDestroyed() 定义在 GameItemElement 上，GameItem 基类没有，故转一下再判断。
-            var asElement = item.TryCast<GameItemElement>();
+            var asElement = item as GameItemElement;
             if (asElement != null && asElement.IsDestroyed())
                 return false;
 
@@ -106,8 +104,8 @@ namespace ProbablyMouseTweaks.Machine
             internal readonly System.Collections.Generic.List<GameItem> Items =
                 new System.Collections.Generic.List<GameItem>();
 
-            private readonly System.Collections.Generic.HashSet<IntPtr> _seen =
-                new System.Collections.Generic.HashSet<IntPtr>();
+            private readonly System.Collections.Generic.HashSet<GameItem> _seen =
+                new System.Collections.Generic.HashSet<GameItem>();
 
             internal void Walk(GraphNodeStorage node, int depth)
             {
@@ -116,7 +114,7 @@ namespace ProbablyMouseTweaks.Machine
 
                 // 物品节点：收下后不再深入。
                 // 不再深入是刻意的 —— 否则会把「容器自己装的东西」也算成机器的内容。
-                var asItem = node.TryCast<GameItem>();
+                var asItem = node as GameItem;
                 if (asItem != null)
                 {
                     Add(asItem);
@@ -124,10 +122,10 @@ namespace ProbablyMouseTweaks.Machine
                 }
 
                 // 库存节点：它的内容物就是机器里的物品。
-                var asInventory = node.TryCast<GameInventory>();
+                var asInventory = node as GameInventory;
                 if (asInventory != null)
                 {
-                    List<GameItem> childItems = asInventory.childItems;
+                    System.Collections.Generic.List<GameItem> childItems = asInventory.childItems;
                     if (childItems != null)
                     {
                         for (int i = 0; i < childItems.Count; i++)
@@ -136,7 +134,7 @@ namespace ProbablyMouseTweaks.Machine
                 }
 
                 // 窗口等其它节点：继续往下找。
-                List<GraphNodeStorage> children = node.children;
+                System.Collections.Generic.List<GraphNodeStorage> children = node.children;
                 if (children == null)
                     return;
                 for (int i = 0; i < children.Count; i++)
@@ -148,7 +146,7 @@ namespace ProbablyMouseTweaks.Machine
             {
                 if (!IsValidContainedItem(item))
                     return;
-                if (_seen.Add(item.Pointer))
+                if (_seen.Add(item))
                     Items.Add(item);
             }
         }

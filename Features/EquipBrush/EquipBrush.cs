@@ -1,4 +1,3 @@
-using Il2Cpp;
 using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
 
@@ -54,7 +53,7 @@ namespace ProbablyMouseTweaks.Features
         private static bool ShouldBlock(GameItem target)
         {
             GameItem hit = RaycastItem(target);
-            return hit == null || hit.Pointer != target.Pointer;
+            return hit == null || hit != target;
         }
 
         // 光标下最上层的物品（与游戏 OnEventUpdate 同一函数）；泛型实例化失败时返回 fallback（放行，保工具刷可用）。
@@ -73,8 +72,7 @@ namespace ProbablyMouseTweaks.Features
         // 光标下的目标（由游戏每帧算好）。
         private static GameItem CurrentTarget()
         {
-            ItemSelectHandler handler = ItemSelectHandler.current;
-            return handler == null ? null : handler.lastItem;
+            return SourceProvider.SelectLastItem();
         }
 
         // 本轮结束时清理 flag。

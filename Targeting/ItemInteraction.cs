@@ -1,4 +1,3 @@
-using Il2Cpp;
 
 namespace ProbablyMouseTweaks.Targeting
 {
@@ -11,7 +10,7 @@ namespace ProbablyMouseTweaks.Targeting
     // ⚠️ 不要用 `ItemBehaviourManager.Target(s, t)` —— 那只派发"外部注册的行为"，
     //    基础游戏一条都没注册，恒返回 false。
     //
-    // ⚠️ 本文件不要 using Il2CppSystem.Collections.Generic。
+    // ⚠️ 本文件不要 using System.Collections.Generic。
     internal static class ItemInteraction
     {
         // 执行 A × B 的全部两两交互；返回**有没有发生指纹变化**。
@@ -38,7 +37,7 @@ namespace ProbablyMouseTweaks.Targeting
                     GameItem target = b[j];
 
                     // 拖拽中物品跟着光标走，光标下的目标可能就是它自己 —— 跳过。
-                    if (source != null && target != null && source.Pointer == target.Pointer)
+                    if (source != null && target != null && source == target)
                         continue;
 
                     if (!CanApply(source, target))

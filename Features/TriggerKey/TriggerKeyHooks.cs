@@ -1,5 +1,4 @@
 using HarmonyLib;
-using Il2Cpp;
 using UnityEngine;
 
 namespace ProbablyMouseTweaks.Features
@@ -51,22 +50,19 @@ namespace ProbablyMouseTweaks.Features
         }
     }
 
-    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.OnEventPress))]
-    [HarmonyWrapSafe]
+    [HarmonyPatch(typeof(ItemMouseDragHandler), "OnEventPress")]
     internal static class TriggerKeyPressHook
     {
         private static void Postfix() => TriggerKeyHooks.OnPress();
     }
 
-    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.OnEventUpdate))]
-    [HarmonyWrapSafe]
+    [HarmonyPatch(typeof(ItemMouseDragHandler), "OnEventUpdate")]
     internal static class TriggerKeyFrameHook
     {
         private static void Postfix() => TriggerKeyHooks.OnFrame();
     }
 
-    [HarmonyPatch(typeof(ItemMouseDragHandler), nameof(ItemMouseDragHandler.OnEventRelease))]
-    [HarmonyWrapSafe]
+    [HarmonyPatch(typeof(ItemMouseDragHandler), "OnEventRelease")]
     internal static class TriggerKeyReleaseHook
     {
         private static void Postfix() => TriggerKeyHooks.OnRelease();

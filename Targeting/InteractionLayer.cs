@@ -1,4 +1,3 @@
-using Il2Cpp;
 using ProbablyMouseTweaks.Machine;
 
 namespace ProbablyMouseTweaks.Targeting
@@ -11,7 +10,7 @@ namespace ProbablyMouseTweaks.Targeting
     //
     // 「有没有变化」由 ItemInteraction.ApplyPairs 回报（它对比的指纹含机器内部物品）。
     //
-    // ⚠️ 本文件不要 using Il2CppSystem.Collections.Generic。
+    // ⚠️ 本文件不要 using System.Collections.Generic。
     internal static class InteractionLayer
     {
         // 目标未被作用过时执行一次交互（含 flag 去重与打标）；返回有没有发生变化。

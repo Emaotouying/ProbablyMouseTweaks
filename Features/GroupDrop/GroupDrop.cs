@@ -1,4 +1,3 @@
-using Il2Cpp;
 using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
 
@@ -59,8 +58,7 @@ namespace ProbablyMouseTweaks.Features
         // 悬停的目标物品（由游戏在拖拽期间更新）。
         private static GameItem CurrentTarget()
         {
-            ItemMultiSelectHandler handler = ItemMultiSelectHandler.current;
-            return handler == null ? null : handler.hoverItem;
+            return SourceProvider.GroupHoverItem();
         }
     }
 }

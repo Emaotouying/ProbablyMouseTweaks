@@ -1,37 +1,37 @@
-using System;
-using MelonLoader;
-
-[assembly: MelonInfo(typeof(ProbablyMouseTweaks.Core.Core), "ProbablyMouseTweaks", "2.1.2", "ZhiGeBaiShui")]
-[assembly: MelonGame]
+using UnityEngine;
 
 namespace ProbablyMouseTweaks.Core
 {
-    internal class Core : MelonMod
+    // 官方 mod 入口（Mono 版）。Init / OnEnable / OnDisable 在主菜单阶段运行。
+    public class ModEntry : IMod
     {
-        public override void OnInitializeMelon()
+        private ModLog _log;
+
+        public void Init(ModManifest manifest)
         {
-            try
-            {
-                ModConfig.Initialize();
-                // 必须写全名 HarmonyLib.Harmony —— MelonMod 基类上有个同名的 Harmony 实例属性
-                // （已标记 Obsolete）会把类型名遮住，简写成 Harmony. 会被解析成那个属性。
-                HarmonyLib.Harmony.CreateAndPatchAll(typeof(Core).Assembly);
-                MelonLogger.Msg("[INIT] 初始化完成");
-            }
-            catch (Exception ex)
-            {
-                MelonLogger.Msg("初始化失败: " + ex);
-            }
+            _log = new ModLog(manifest);
+            ModSettings.Initialize(manifest.ID);
+            _log.Log("[INIT] 初始化完成");
         }
 
-        // 逐帧处理：键位设置界面的输入（Home 呼出、按键捕获）。
-        public override void OnUpdate()
+        public void OnEnable()
         {
-            UI.KeyBindPanel.Tick();
+            // 每帧 / IMGUI 需要常驻组件（主菜单阶段创建，跨场景保留）。
+            GameObject host = new GameObject("ProbablyMouseTweaks");
+            UnityEngine.Object.DontDestroyOnLoad(host);
+            host.AddComponent<ModRuntime>();
         }
 
-        // 键位设置界面的绘制。异常兜底在 KeyBindPanel 内部，这里不重复处理。
-        public override void OnGUI() => UI.KeyBindPanel.OnGUI();
+        public void OnDisable()
+        {
+        }
+    }
 
+    // 每帧与 IMGUI 入口（替代 MelonMod.OnUpdate / OnGUI）。
+    public class ModRuntime : MonoBehaviour
+    {
+        private void Update() => UI.KeyBindPanel.Tick();
+
+        private void OnGUI() => UI.KeyBindPanel.OnGUI();
     }
 }

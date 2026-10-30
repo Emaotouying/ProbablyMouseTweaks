@@ -1,5 +1,4 @@
 using System;
-using MelonLoader;
 using ProbablyMouseTweaks.Core;
 using UnityEngine;
 
@@ -75,7 +74,7 @@ namespace ProbablyMouseTweaks.UI
                 MouseTick();
             }
 
-            if (Input.GetKeyDown(ModConfig.SettingsKey))
+            if (Input.GetKeyDown(ModSettings.SettingsKey))
                 _visible = !_visible;
         }
 
@@ -88,7 +87,7 @@ namespace ProbablyMouseTweaks.UI
             if (!TryCapture(out KeyCode captured))
                 return;
 
-            ModConfig.TriggerKey = captured;
+            ModSettings.TriggerKey = captured;
             _capturing = false;
         }
 
@@ -192,7 +191,7 @@ namespace ProbablyMouseTweaks.UI
             {
                 if (_errorLogs++ >= MaxErrorLogs)
                     return;
-                MelonLogger.Msg("[UI] 绘制异常(" + _errorLogs + "): " + ex);
+                Debug.Log("[ProbablyMouseTweaks][UI] 绘制异常(" + _errorLogs + "): " + ex);
             }
         }
 
@@ -205,7 +204,7 @@ namespace ProbablyMouseTweaks.UI
                 "ProbablyMouseTweaks 键位设置", _titleStyle);
 
             GUI.Label(new Rect(panel.x + 24f, panel.y + 46f, PanelWidth - 48f, 22f),
-                "当前触发键：" + ModConfig.TriggerKey, _infoStyle);
+                "当前触发键：" + ModSettings.TriggerKey, _infoStyle);
 
             // 只用 GUI.Button 画外观；点击由 Tick() 里的命中检测负责，不取返回值。
             GUI.Button(SettingsButtonRect(), "设置触发键");

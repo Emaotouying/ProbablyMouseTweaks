@@ -1,5 +1,5 @@
-using Il2Cpp;
-using Il2CppSystem.Collections.Generic;
+
+using HarmonyLib;
 
 namespace ProbablyMouseTweaks.Targeting
 {
@@ -12,12 +12,51 @@ namespace ProbablyMouseTweaks.Targeting
     //
     // 三者都**没拿到时返回 null**（不是空表）—— 调用方直接判 null 即可，不必再判断数量。
     //
-    // ⚠️ 本文件 using 了 Il2CppSystem.Collections.Generic（因为 handler.selectedItems
+    // ⚠️ 本文件 using 了 System.Collections.Generic（因为 handler.selectedItems
     //    返回的是 IL2CPP 版 List），所以**自己 new 集合时必须写全名
     //    System.Collections.Generic.List<...>** —— 否则会被解析成 IL2CPP 版本，
     //    它对多数类型组合没有 AOT 代码，静态构造会直接抛异常。
     internal static class SourceProvider
     {
+        // 游戏把这些字段设为 private，用 Harmony 的字段访问器读取。
+        private static readonly AccessTools.FieldRef<ItemMultiSelectHandler, System.Collections.Generic.List<GameItemElement>> SelectedItemsRef =
+            AccessTools.FieldRefAccess<ItemMultiSelectHandler, System.Collections.Generic.List<GameItemElement>>("selectedItems");
+        private static readonly AccessTools.FieldRef<ItemSelectHandler, GameItem> SelectLastItemRef =
+            AccessTools.FieldRefAccess<ItemSelectHandler, GameItem>("lastItem");
+        private static readonly AccessTools.FieldRef<ItemMouseDragHandler, GameItem> DragLastItemRef =
+            AccessTools.FieldRefAccess<ItemMouseDragHandler, GameItem>("lastItem");
+        private static readonly AccessTools.FieldRef<ItemMouseDragHandler, GameItemElement> DragCurrentItemRef =
+            AccessTools.FieldRefAccess<ItemMouseDragHandler, GameItemElement>("currentItem");
+        private static readonly AccessTools.FieldRef<ItemMultiSelectHandler, GameItem> GroupHoverItemRef =
+            AccessTools.FieldRefAccess<ItemMultiSelectHandler, GameItem>("hoverItem");
+
+        // 物品选择 handler 光标下的物品（lastItem）。
+        internal static GameItem SelectLastItem()
+        {
+            ItemSelectHandler handler = ItemSelectHandler.current;
+            return handler == null ? null : SelectLastItemRef(handler);
+        }
+
+        // 拖拽 handler 光标下的物品（lastItem）。
+        internal static GameItem DragLastItem()
+        {
+            ItemMouseDragHandler handler = ItemMouseDragHandler.current;
+            return handler == null ? null : DragLastItemRef(handler);
+        }
+
+        // 拖拽 handler 当前拖拽的元素（currentItem）。
+        internal static GameItemElement DragCurrentItem()
+        {
+            ItemMouseDragHandler handler = ItemMouseDragHandler.current;
+            return handler == null ? null : DragCurrentItemRef(handler);
+        }
+
+        // 框选 handler 光标下的物品（hoverItem）。
+        internal static GameItem GroupHoverItem()
+        {
+            ItemMultiSelectHandler handler = ItemMultiSelectHandler.current;
+            return handler == null ? null : GroupHoverItemRef(handler);
+        }
         // ──────────────────────────────── 工具装配 ────────────────────────────────
 
         // 当前装备的那一个工具。未装备时返回 null。
@@ -45,7 +84,7 @@ namespace ProbablyMouseTweaks.Targeting
             if (handler == null || !handler.HasSelection)
                 return null;
 
-            List<GameItemElement> selected = handler.selectedItems;
+            System.Collections.Generic.List<GameItemElement> selected = SelectedItemsRef(handler);
             if (selected == null || selected.Count == 0)
                 return null;
 

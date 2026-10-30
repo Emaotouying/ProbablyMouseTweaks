@@ -1,4 +1,3 @@
-using Il2Cpp;
 using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
 
@@ -32,7 +31,7 @@ namespace ProbablyMouseTweaks.Features
 
             GameItem source = SourceProvider.ResolveDrag();
             GameItem target = CurrentTarget();
-            if (source == null || target == null || source.Pointer == target.Pointer)
+            if (source == null || target == null || source == target)
                 return;
 
             _active = true;
@@ -72,8 +71,7 @@ namespace ProbablyMouseTweaks.Features
         // 光标下的目标（由游戏每帧算好）。
         private static GameItem CurrentTarget()
         {
-            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            return drag == null ? null : drag.lastItem;
+            return SourceProvider.DragLastItem();
         }
     }
 }

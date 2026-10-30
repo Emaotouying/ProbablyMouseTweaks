@@ -1,9 +1,8 @@
 using HarmonyLib;
-using Il2Cpp;
 using ProbablyMouseTweaks.Core;
 using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
-using ModConfig = ProbablyMouseTweaks.Core.ModConfig;   // 游戏 0.46D 新增 Il2Cpp.ModConfig，避免二义
+using ModSettings = ProbablyMouseTweaks.Core.ModSettings;
 
 namespace ProbablyMouseTweaks.Features
 {
@@ -67,9 +66,9 @@ namespace ProbablyMouseTweaks.Features
         // 触发键是否刚刚按下：右键、界面未阻塞、本帧还未处理过。
         private static bool IsPressKeyHit() =>
             !UI.KeyBindPanel.IsBlockingInput
-            && ModConfig.TriggerKey == KeyCode.Mouse1
+            && ModSettings.TriggerKey == KeyCode.Mouse1
             && _lastPressFrame != Time.frameCount
-            && IsKeyDown(ModConfig.TriggerKey);
+            && IsKeyDown(ModSettings.TriggerKey);
 
         // 手势是否还没结束：触发键仍按住、拖拽仍在进行。
         private static bool IsGestureAlive()
@@ -109,17 +108,17 @@ namespace ProbablyMouseTweaks.Features
         // 对 item 施加一次交互；目标取自光标下的 lastItem。
         private static void Apply(GameItem item)
         {
-            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            GameItem target = drag == null ? null : drag.lastItem;
+            GameItem target = SourceProvider.DragLastItem();
             if (target == null)
                 return;
 
             bool changed = InteractionLayer.TryApply(item, target, out bool interacted);
             if (interacted)
                 _interacted = true;
-            RefreshFakeReal(item);            // 每帧重算虚拟贴图
+            // 顺序不能反：RefreshInnate 会把"真层开/假层关"写一遍，必须由 RefreshFakeReal 最后复位显隐。
             if (changed)
                 RefreshInnate(item);          // 有变化才重建 innate 水层
+            RefreshFakeReal(item);            // 每帧重算虚拟贴图（本帧最后一次写 image.enabled）
 
             if (changed)
                 TriggerKeyHooks.MarkDragChanged();
@@ -128,7 +127,7 @@ namespace ProbablyMouseTweaks.Features
         // 重算物品的虚拟贴图显示状态。
         private static void RefreshFakeReal(GameItem item)
         {
-            GameItemElement element = item.TryCast<GameItemElement>();
+            GameItemElement element = item as GameItemElement;
             if (element == null || element.IsDestroyed())
                 return;
 
@@ -138,7 +137,7 @@ namespace ProbablyMouseTweaks.Features
         // 重建 innate 贴图层（水贴图的颜色 / 水量层等）。
         private static void RefreshInnate(GameItem item)
         {
-            GameItemElement element = item.TryCast<GameItemElement>();
+            GameItemElement element = item as GameItemElement;
             if (element == null || element.IsDestroyed())
                 return;
 
@@ -165,7 +164,7 @@ namespace ProbablyMouseTweaks.Features
         // 触发键当前是否按住；KeyCode.None 表示关闭该功能。
         private static bool IsTriggerHeld()
         {
-            KeyCode key = ModConfig.TriggerKey;
+            KeyCode key = ModSettings.TriggerKey;
             return key != KeyCode.None && IsKeyHeld(key);
         }
 

@@ -1,5 +1,4 @@
 using System;
-using Il2Cpp;
 using ProbablyMouseTweaks.Machine;
 
 namespace ProbablyMouseTweaks.Targeting
@@ -11,7 +10,7 @@ namespace ProbablyMouseTweaks.Targeting
     //     **覆盖机器 + 机器内部物品**：每个物品各一个值（内部变了，机器自身未必变）。
     //   · Flag / IsFlagged / ClearFlags —— 给对象打/查/清标记，按底层指针记录
     //
-    // ⚠️ 本文件不要 using Il2CppSystem.Collections.Generic ——
+    // ⚠️ 本文件不要 using System.Collections.Generic ——
     //    否则 System 版集合会被解析成 IL2CPP 版本而抛异常。
     internal static class ItemStateTracker
     {
@@ -54,9 +53,9 @@ namespace ProbablyMouseTweaks.Targeting
                 return (long)hash << 32;
             }
 
-            Mix(ref hash, item.Pointer.ToInt64());
+            Mix(ref hash, item.GetHashCode());
 
-            GameItemElement element = item.TryCast<GameItemElement>();
+            GameItemElement element = item as GameItemElement;
             Mix(ref hash, element != null && element.IsDestroyed());
 
             Mix(ref hash, item.identifier);
@@ -64,15 +63,15 @@ namespace ProbablyMouseTweaks.Targeting
             GameInventory parent = item.parentInventory;
             Mix(ref hash, parent != null);
             if (parent != null)
-                Mix(ref hash, parent.Pointer.ToInt64());
+                Mix(ref hash, parent.GetHashCode());
 
             GameItem owner = parent == null ? null : parent.GetParentItem();
             Mix(ref hash, owner != null);
             if (owner != null)
-                Mix(ref hash, owner.Pointer.ToInt64());
+                Mix(ref hash, owner.GetHashCode());
 
             TagSystem state = item.state;
-            Il2CppSystem.Collections.Generic.Dictionary<string, TagState> tags =
+            System.Collections.Generic.Dictionary<string, TagState> tags =
                 state == null ? null : state.dict;
             if (tags == null)
                 return ((long)hash << 32) | (uint)water;
@@ -172,19 +171,19 @@ namespace ProbablyMouseTweaks.Targeting
 
         // ---------------------------------------------------------------- flag 标识
 
-        private static readonly System.Collections.Generic.HashSet<IntPtr> _flagged =
-            new System.Collections.Generic.HashSet<IntPtr>();
+        private static readonly System.Collections.Generic.HashSet<GameItem> _flagged =
+            new System.Collections.Generic.HashSet<GameItem>();
 
         // 给对象打上 flag 标识。
         internal static void Flag(GameItem item)
         {
             if (item != null)
-                _flagged.Add(item.Pointer);
+                _flagged.Add(item);
         }
 
         // 该对象是否已有 flag 标识。
         internal static bool IsFlagged(GameItem item) =>
-            item != null && _flagged.Contains(item.Pointer);
+            item != null && _flagged.Contains(item);
 
         // 清空全部 flag 标识。
         internal static void ClearFlags() => _flagged.Clear();

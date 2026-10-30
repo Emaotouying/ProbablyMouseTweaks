@@ -1,5 +1,4 @@
 using HarmonyLib;
-using Il2Cpp;
 
 namespace ProbablyMouseTweaks.Targeting
 {
@@ -18,7 +17,6 @@ namespace ProbablyMouseTweaks.Targeting
     // ⚠️ 原版 `EndDrag` 执行期间放行（那里的刷新是松手收尾，拦了会"物品消失"）。
     // ⚠️ 实测撤掉本钩子后，连容器贴图都会归位 —— 说明它是"防止拖拽元素被重排"的必要手段。
     [HarmonyPatch(typeof(GameItemElement), "Validate")]
-    [HarmonyWrapSafe]
     internal static class SkipDraggedValidateHook
     {
         // 原版 EndDrag 执行期间：放行（那里的刷新用于松手收尾，拦了会"物品消失"）。
@@ -41,8 +39,8 @@ namespace ProbablyMouseTweaks.Targeting
             if (drag == null || element == null || InEndDrag || !drag.IsDraggingItem)
                 return false;
 
-            GameItemElement dragged = drag.currentItem;
-            return dragged != null && dragged.Pointer == element.Pointer;
+            GameItemElement dragged = SourceProvider.DragCurrentItem();
+            return dragged != null && dragged == element;
         }
     }
 }
