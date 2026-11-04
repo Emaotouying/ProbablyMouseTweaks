@@ -112,15 +112,15 @@ namespace ProbablyMouseTweaks.Features
             if (target == null)
                 return;
 
-            bool changed = InteractionLayer.TryApply(item, target, out bool interacted);
+            bool applied = InteractionLayer.TryApply(item, target, out bool interacted);
             if (interacted)
                 _interacted = true;
             // 顺序不能反：RefreshInnate 会把"真层开/假层关"写一遍，必须由 RefreshFakeReal 最后复位显隐。
-            if (changed)
-                RefreshInnate(item);          // 有变化才重建 innate 水层
+            if (applied)
+                RefreshInnate(item);          // 执行过有效 target 才重建 innate 水层
             RefreshFakeReal(item);            // 每帧重算虚拟贴图（本帧最后一次写 image.enabled）
 
-            if (changed)
+            if (applied)
                 TriggerKeyHooks.MarkDragChanged();
         }
 
