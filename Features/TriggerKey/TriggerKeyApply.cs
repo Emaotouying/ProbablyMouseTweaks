@@ -1,4 +1,3 @@
-using HarmonyLib;
 using ProbablyMouseTweaks.Core;
 using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
@@ -11,54 +10,61 @@ namespace ProbablyMouseTweaks.Features
     {
         private static bool _started;      // 本轮按住是否已开始
         private static bool _flipUndone;   // 本轮是否已抵消过原版的翻转
-        private static GameItem _dragged;  // 本轮的拖拽物品
+        private static GameItemElement _dragged;   // 本轮的拖拽物品
         private static int _lastPressFrame = -1;   // 同帧去重（一次按下会收到多个 press 事件）
         private static bool _interacted;           // 本轮是否派发过交互（与指纹变化无关，翻转放行用）
 
         // 每帧调用（挂在 ItemMouseDragHandler.OnEventUpdate 上）：按住期间持续施加交互。
-        internal static void OnFrame()
+        internal static void OnFrame(GameItemElement currentItem, GameItem lastItem)
         {
             if (!IsTriggerHeld())
             {
                 if (_started)
-                    Reset();
+                    ReleaseHold();
                 return;
             }
 
-            GameItem item = SourceProvider.ResolveDrag();
-            if (item == null)
+            if (currentItem == null)
                 return;
 
             if (!_started)
-                StartHold(item);
+                StartHold(currentItem);
 
-            Apply(item);
+            Apply(currentItem, lastItem);
         }
 
         // 按键按下时调用（挂在 ItemMouseDragHandler.OnEventPress 上）：抵消原版在按下时做的翻转。
-        internal static void OnPress()
+        internal static void OnPress(GameItemElement currentItem)
         {
             if (!IsPressKeyHit())
                 return;
 
             _lastPressFrame = Time.frameCount;
 
-            if (SourceProvider.ResolveDrag() == null)
+            if (currentItem == null)
                 return;
 
             _flipUndone = true;
-            Flip();
+            Flip(currentItem);
         }
 
         // 手势结束时调用（挂在 ItemMouseDragHandler.OnEventRelease 上）：
-        // 没产生交互就把原版翻转放行，然后清理本轮状态。
-        internal static void Reset()
+        // 触发键还按着、拖拽还在进行时不算结束。
+        // 注意：OnEventRelease 末尾会调 OnEventReset 把 currentItem 置空，
+        //       所以这里用 StartHold 记下的 _dragged，不用注入的字段。
+        internal static void Reset(ItemMouseDragHandler drag)
         {
-            if (IsGestureAlive())
+            if (IsGestureAlive(drag))
                 return;
 
+            ReleaseHold();
+        }
+
+        // 结束本轮按住：没产生交互就把原版翻转放行，然后清理状态。
+        private static void ReleaseHold()
+        {
             if (ShouldReleaseFlip())
-                Flip();
+                Flip(_dragged);
 
             EndHold();
         }
@@ -71,10 +77,9 @@ namespace ProbablyMouseTweaks.Features
             && IsKeyDown(ModSettings.TriggerKey);
 
         // 手势是否还没结束：触发键仍按住、拖拽仍在进行。
-        private static bool IsGestureAlive()
+        private static bool IsGestureAlive(ItemMouseDragHandler drag)
         {
-            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            return IsTriggerHeld() && drag != null && drag.IsDraggingItem;
+            return IsTriggerHeld() && drag.IsDraggingItem;
         }
 
         // 本轮没派发过交互 → 应把原版翻转放行。
@@ -87,7 +92,7 @@ namespace ProbablyMouseTweaks.Features
         }
 
         // 记下本轮按住的拖拽物品，并重置交互记录。
-        private static void StartHold(GameItem item)
+        private static void StartHold(GameItemElement item)
         {
             _started = true;
             _dragged = item;
@@ -106,9 +111,8 @@ namespace ProbablyMouseTweaks.Features
         }
 
         // 对 item 施加一次交互；目标取自光标下的 lastItem。
-        private static void Apply(GameItem item)
+        private static void Apply(GameItem item, GameItem target)
         {
-            GameItem target = SourceProvider.DragLastItem();
             if (target == null)
                 return;
 
@@ -144,21 +148,18 @@ namespace ProbablyMouseTweaks.Features
             element.HandleInnateModSprite();
         }
 
-        // 执行一次原版翻转（调原版封装 FlipHeldItem，由它自行选择 FlipX / FlipY）。
-        private static readonly System.Reflection.MethodInfo FlipHeldItemMethod =
-            AccessTools.Method(typeof(ItemMouseDragHandler), "FlipHeldItem");
-
-        private static void Flip()
+        // 复刻 ItemMouseDragHandler.FlipHeldItem() 的翻转分支（private）。
+        // 两个调用点（OnPress / ReleaseHold）都已判过 item 非空。
+        private static void Flip(GameItemElement item)
         {
             EmporiumOption option = EmporiumOption.Instance;
             if (option == null || option.swapDragRotateFlip)
                 return;
 
-            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            if (drag == null || FlipHeldItemMethod == null)
-                return;
-
-            FlipHeldItemMethod.Invoke(drag, null);
+            if (item.tempShape.orientation % 2 == 0)
+                item.FlipX();
+            else
+                item.FlipY();
         }
 
         // 触发键当前是否按住；KeyCode.None 表示关闭该功能。

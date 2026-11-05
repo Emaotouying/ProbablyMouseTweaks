@@ -35,12 +35,14 @@ namespace ProbablyMouseTweaks.Targeting
         // 拖拽中（且不在 EndDrag 收尾）→ 拦拖拽元素的 Validate。
         private static bool IsDragged(GameItemElement element)
         {
-            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
-            if (drag == null || element == null || InEndDrag || !drag.IsDraggingItem)
+            if (InEndDrag)
                 return false;
 
-            GameItemElement dragged = SourceProvider.DragCurrentItem();
-            return dragged != null && dragged == element;
+            ItemMouseDragHandler drag = ItemMouseDragHandler.current;
+            if (drag == null || !drag.IsDraggingItem)
+                return false;
+
+            return drag.GetCurrentItem() == element;
         }
     }
 }

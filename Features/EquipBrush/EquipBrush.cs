@@ -25,7 +25,7 @@ namespace ProbablyMouseTweaks.Features
         };
 
         // 每帧调用（挂在 ItemSelectHandler.OnEventUpdate 上）。
-        internal static void OnFrame()
+        internal static void OnFrame(ItemSelectHandler handler, GameItem lastItem)
         {
             if (!IsBrushHeld())
             {
@@ -34,7 +34,7 @@ namespace ProbablyMouseTweaks.Features
                 return;
             }
 
-            GameItem tool = SourceProvider.ResolveEquipped();
+            GameItem tool = handler.GetEquippedItem();
             if (tool == null)
                 return;
 
@@ -44,7 +44,7 @@ namespace ProbablyMouseTweaks.Features
 
             _started = true;
 
-            GameItem target = CurrentTarget();
+            GameItem target = lastItem;
             if (target == null)
                 return;
 
@@ -58,9 +58,9 @@ namespace ProbablyMouseTweaks.Features
         // 左键按下时调用（挂在 ItemSelectHandler.OnEventPress 的 Prefix）：
         // 拦截原生的"使用一次工具"，改由按住期间逐帧处理。
         // 没装备工具、按的不是左键（如右键 = 取消装备）、或工具在黑名单里时放行，交回游戏。
-        internal static bool SuppressNativePress()
+        internal static bool SuppressNativePress(ItemSelectHandler handler)
         {
-            GameItem tool = SourceProvider.ResolveEquipped();
+            GameItem tool = handler.GetEquippedItem();
             if (tool == null)
                 return true;
 
@@ -107,12 +107,6 @@ namespace ProbablyMouseTweaks.Features
             {
                 return fallback;
             }
-        }
-
-        // 光标下的目标（由游戏每帧算好）。
-        private static GameItem CurrentTarget()
-        {
-            return SourceProvider.SelectLastItem();
         }
 
         // 本轮结束时清理 flag。

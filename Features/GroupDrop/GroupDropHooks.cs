@@ -7,7 +7,12 @@ namespace ProbablyMouseTweaks.Features
     [HarmonyPatch(typeof(ItemMultiSelectHandler), "OnEventRelease")]
     internal static class GroupDropHook
     {
-        private static void Prefix(bool __runOriginal) => GroupDrop.EnterDrop(__runOriginal);
+        private static void Prefix(
+            bool __runOriginal,
+            ItemMultiSelectHandler __instance,
+            System.Collections.Generic.List<GameItemElement> ___selectedItems,
+            GameItem ___hoverItem)
+            => GroupDrop.EnterDrop(__runOriginal, __instance.HasSelection, ___selectedItems, ___hoverItem);
 
         private static void Postfix(bool __runOriginal) => GroupDrop.ExitDrop(__runOriginal);
     }

@@ -17,8 +17,9 @@ namespace ProbablyMouseTweaks.Features
         private static bool _nativeCalled;  // 原版有没有对本次 (source, target) 执行过有效 target
 
         // 松手流程开始（挂在 EndDrag 的 Prefix）：记录拖拽物 / 目标 / 指纹。
+        // source / target 由 Harmony 从 handler 的私有字段注入（currentItem / lastItem）。
         // runOriginal 为 false 表示原方法已被其它补丁拦断 —— 不跟踪（让位）。
-        internal static void EnterDrop(bool runOriginal)
+        internal static void EnterDrop(bool runOriginal, GameItem source, GameItem target)
         {
             if (!runOriginal)
                 return;
@@ -30,8 +31,6 @@ namespace ProbablyMouseTweaks.Features
                 return;
             }
 
-            GameItem source = SourceProvider.ResolveDrag();
-            GameItem target = CurrentTarget();
             if (source == null || target == null || source == target)
                 return;
 
@@ -89,11 +88,5 @@ namespace ProbablyMouseTweaks.Features
         // 返回 true 表示应拦截；其余情况一律放行。
         internal static bool SuppressTarget() =>
             _active && TriggerKeyHooks.DragChanged;
-
-        // 光标下的目标（由游戏每帧算好）。
-        private static GameItem CurrentTarget()
-        {
-            return SourceProvider.DragLastItem();
-        }
     }
 }

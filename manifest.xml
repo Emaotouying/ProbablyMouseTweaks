@@ -12,7 +12,5 @@
   <Assemblies>
     <Assembly>ProbablyMouseTweaks.dll</Assembly>
   </Assemblies>
-  <Capabilities>
-    <Capability>reflection-external</Capability>
-  </Capabilities>
+  <Capabilities />
 </Manifest>

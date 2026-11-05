@@ -17,20 +17,27 @@ namespace ProbablyMouseTweaks.Features
         private static bool _nativeCalled;  // 原版有没有对这批物品执行过有效 target
 
         // 松手流程开始（挂在 OnEventRelease 的 Prefix）：记录框选物品 / 目标 / 指纹。
+        // 框选列表 / 悬停目标由 Harmony 从 handler 的私有字段注入（selectedItems / hoverItem）。
         // runOriginal 为 false 表示原方法已被其它补丁拦断 —— 不跟踪（让位）。
-        internal static void EnterDrop(bool runOriginal)
+        internal static void EnterDrop(
+            bool runOriginal,
+            bool hasSelection,
+            System.Collections.Generic.List<GameItemElement> selected,
+            GameItem hover)
         {
             if (!runOriginal || !Input.GetMouseButtonUp(0))
                 return;
 
-            System.Collections.Generic.List<GameItem> sources = SourceProvider.ResolveGroup();
-            GameItem target = CurrentTarget();
-            if (sources == null || target == null)
+            if (!hasSelection)
+                return;
+
+            System.Collections.Generic.List<GameItem> sources = SourceProvider.ResolveGroup(selected);
+            if (sources == null || hover == null)
                 return;
 
             _active = true;
             _sources = sources;
-            _target = target;
+            _target = hover;
             _before = ItemStateTracker.Fingerprints(sources);
             _nativeCalled = false;
         }
@@ -79,12 +86,6 @@ namespace ProbablyMouseTweaks.Features
                 _sources,
                 new System.Collections.Generic.List<GameItem> { _target },
                 out _);
-        }
-
-        // 悬停的目标物品（由游戏在拖拽期间更新）。
-        private static GameItem CurrentTarget()
-        {
-            return SourceProvider.GroupHoverItem();
         }
     }
 }

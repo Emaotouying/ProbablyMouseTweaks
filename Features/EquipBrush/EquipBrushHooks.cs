@@ -8,26 +8,28 @@ namespace ProbablyMouseTweaks.Features
     //   · `OnEventPress`  —— **按下时**：拦截原生的"使用一次工具"（改由上面那条处理）
     internal static class EquipBrushHooks
     {
-        internal static void OnFrame()
+        internal static void OnFrame(ItemSelectHandler handler, GameItem lastItem)
         {
             if (UI.KeyBindPanel.IsBlockingInput)
                 return;
 
-            EquipBrush.OnFrame();
+            EquipBrush.OnFrame(handler, lastItem);
         }
 
-        internal static bool OnPress() => EquipBrush.SuppressNativePress();
+        internal static bool OnPress(ItemSelectHandler handler) => EquipBrush.SuppressNativePress(handler);
     }
 
     [HarmonyPatch(typeof(ItemSelectHandler), "OnEventUpdate")]
     internal static class EquipBrushFrameHook
     {
-        private static void Postfix() => EquipBrushHooks.OnFrame();
+        private static void Postfix(ItemSelectHandler __instance, GameItem ___lastItem)
+            => EquipBrushHooks.OnFrame(__instance, ___lastItem);
     }
 
     [HarmonyPatch(typeof(ItemSelectHandler), "OnEventPress")]
     internal static class EquipBrushPressHook
     {
-        private static bool Prefix() => EquipBrushHooks.OnPress();
+        private static bool Prefix(ItemSelectHandler __instance)
+            => EquipBrushHooks.OnPress(__instance);
     }
 }
