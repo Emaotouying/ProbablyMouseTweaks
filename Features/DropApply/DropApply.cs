@@ -13,9 +13,10 @@ namespace ProbablyMouseTweaks.Features
         private static bool _active;        // 本次松手是否在跟踪中（EndDrag 执行期间）
         private static GameItem _source;    // 拖拽物
         private static GameItem _target;    // 光标下的目标
+        private static long[] _before;      // 松手流程开始时的拖拽物指纹
         private static bool _nativeCalled;  // 原版有没有对本次 (source, target) 执行过有效 target
 
-        // 松手流程开始（挂在 EndDrag 的 Prefix）：记录拖拽物 / 目标。
+        // 松手流程开始（挂在 EndDrag 的 Prefix）：记录拖拽物 / 目标 / 指纹。
         // runOriginal 为 false 表示原方法已被其它补丁拦断 —— 不跟踪（让位）。
         internal static void EnterDrop(bool runOriginal)
         {
@@ -37,6 +38,7 @@ namespace ProbablyMouseTweaks.Features
             _active = true;
             _source = source;
             _target = target;
+            _before = ItemStateTracker.Fingerprints(source);
             _nativeCalled = false;
         }
 
@@ -56,7 +58,7 @@ namespace ProbablyMouseTweaks.Features
             _nativeCalled = true;
         }
 
-        // 松手流程结束（挂在 EndDrag 的 Postfix）：原版没执行过有效 target 时才执行我们的交互。
+        // 松手流程结束（挂在 EndDrag 的 Postfix）：原版没执行过有效 target、且拖拽物状态没变时才执行我们的交互。
         // runOriginal 为 false（被其它补丁拦断）→ 让位，什么都不做。
         internal static void ExitDrop(bool runOriginal)
         {
@@ -74,6 +76,10 @@ namespace ProbablyMouseTweaks.Features
 
             // 原版已经执行过有效 target → 采用原版的结果。
             if (_nativeCalled)
+                return;
+
+            // 拖拽物状态已经变了（原版或其它 mod 做了事）→ 采用既成结果。
+            if (ItemStateTracker.IsChanged(_before, ItemStateTracker.Fingerprints(_source)))
                 return;
 
             InteractionLayer.TryApply(_source, _target, out _);
