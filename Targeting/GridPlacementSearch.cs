@@ -7,17 +7,26 @@ using HarmonyLib;
 
 namespace ProbablyMouseTweaks.Targeting
 {
-    [HarmonyPatch(typeof(GameGridInventory), nameof(GameGridInventory.TryInventorySlot),
-        new[] { typeof(GameItem), typeof(int), typeof(UnityEngine.Vector2), typeof(GridShape), typeof(TagSystem) })]
+    [HarmonyPatch]
     internal static class GridPlacementSearch
     {
-        // 每个格子只记上次挡住它的列表下标。不同库存、位置或朝向可以共用同一格提示。
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            var args = new[] { typeof(GameItem), typeof(int), typeof(UnityEngine.Vector2), typeof(GridShape), typeof(TagSystem) };
+            yield return AccessTools.DeclaredMethod(typeof(GameGridInventory), nameof(GameInventory.TryInventorySlot), args);
+            yield return AccessTools.DeclaredMethod(typeof(GameGridInventory), nameof(GameInventory.CheckInventorySlotStillValid));
+            yield return AccessTools.DeclaredMethod(typeof(GameGridInventory), nameof(GameInventory.CheckShapePlacement));
+            yield return AccessTools.DeclaredMethod(typeof(GameGridScrollableInventory), nameof(GameInventory.TryInventorySlot), args);
+            yield return AccessTools.DeclaredMethod(typeof(GameGridScrollableInventory), nameof(GameInventory.CheckInventorySlotStillValid));
+            yield return AccessTools.DeclaredMethod(typeof(GameGridScrollableInventory), nameof(GameInventory.CheckShapePlacement));
+        }
+        // 每个库存独立记录阻挡物的列表下标，不同位置或朝向可以共用同一格提示。
         // 下标只用于寻找候选，命中仍需用当次原版谓词确认。
-        [ThreadStatic] private static int[] _blockers;
         private static bool? _stockGeometry;
 
         internal static void ResetCompatibility() => _stockGeometry = null;
         internal static void WarmCompatibility() => _stockGeometry = GeometryIsUnpatched();
+        internal static bool StockGeometry => _stockGeometry ??= GeometryIsUnpatched();
 
         private static bool GeometryIsUnpatched()
         {
@@ -26,19 +35,23 @@ namespace ProbablyMouseTweaks.Targeting
                 var type = method.DeclaringType;
                 if (type == typeof(GridShape) || type == typeof(GridShapeBuilder) ||
                     (type == typeof(GameItem) && (method.Name == "get_modifiedShape" || method.Name == "get_unitCount")) ||
-                    (type?.DeclaringType == typeof(GameGridInventory) &&
-                     method.Name.StartsWith("<TryInventorySlot>b__", StringComparison.Ordinal)))
+                    (GridInventoryIndex.IsStandardGrid(type?.DeclaringType) &&
+                     (method.Name.StartsWith("<TryInventorySlot>b__", StringComparison.Ordinal) ||
+                      method.Name.StartsWith("<CheckInventorySlotStillValid>b__", StringComparison.Ordinal) ||
+                      method.Name.StartsWith("<CheckShapePlacement>b__", StringComparison.Ordinal))))
                     return false;
             }
             return true;
         }
 
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
         {
             var code = instructions.ToList();
+            bool group = __originalMethod.Name == nameof(GameGridInventory.CheckShapePlacement);
             int marker = code.FindIndex(i => i.opcode == OpCodes.Newobj &&
                 i.operand is ConstructorInfo ctor && ctor.DeclaringType == typeof(SlotMarker));
-            if (marker < 0 || marker + 1 >= code.Count || !code[marker + 1].opcode.Name.StartsWith("stloc", StringComparison.Ordinal))
+            if (!group && (marker < 0 || marker + 1 >= code.Count ||
+                !code[marker + 1].opcode.Name.StartsWith("stloc", StringComparison.Ordinal)))
                 return code;
 
             for (int i = 2; i < code.Count; i++)
@@ -46,13 +59,17 @@ namespace ProbablyMouseTweaks.Targeting
                 if (code[i].operand is MethodInfo all && all.DeclaringType == typeof(Enumerable) &&
                     all.Name == nameof(Enumerable.All) && code[i - 1].opcode == OpCodes.Newobj &&
                     code[i - 2].opcode == OpCodes.Ldftn && code[i - 2].operand is MethodInfo predicate &&
-                    predicate.DeclaringType.DeclaringType == typeof(GameGridInventory) &&
-                    predicate.Name.StartsWith("<TryInventorySlot>b__", StringComparison.Ordinal))
+                    predicate.DeclaringType.DeclaringType == __originalMethod.DeclaringType &&
+                    predicate.Name.StartsWith("<" + __originalMethod.Name + ">b__", StringComparison.Ordinal))
                 {
-                    var load = CodeInstruction.LoadLocal(code[marker + 1].LocalIndex());
+                    var call = code[i];
+                    var load = group ? new CodeInstruction(OpCodes.Ldarg_2) : CodeInstruction.LoadLocal(code[marker + 1].LocalIndex());
                     load.MoveLabelsFrom(code[i]);
                     code.Insert(i, load);
-                    code[i + 1].operand = AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(IsClear));
+                    if (group) code.Insert(i + 1, new CodeInstruction(OpCodes.Ldarg_3));
+                    call.operand = group
+                        ? AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(IsGroupClear))
+                        : AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(IsClear));
                     break;
                 }
             }
@@ -60,26 +77,43 @@ namespace ProbablyMouseTweaks.Targeting
         }
 
         internal static bool IsClear(IEnumerable<GameItem> source, Func<GameItem, bool> allowed, SlotMarker slot)
+            => CheckBounds(source, allowed, slot.itemGridShape);
+
+        private static bool IsGroupClear(IEnumerable<GameItem> source, Func<GameItem, bool> allowed,
+            GridShape shape, List<GameItem> ignored)
         {
-            if (!(source is List<GameItem> items) || items.Count < 16 ||
-                slot.itemGridShape?.GetType() != typeof(GridShapeBuilder) ||
-                !(_stockGeometry ??= GeometryIsUnpatched()))
+            if (ignored == null) return source.All(allowed);
+            foreach (var item in ignored)
+                if (item != null && item.GetType() != typeof(GameItemElement))
+                    return source.All(allowed);
+            return CheckBounds(source, allowed, shape);
+        }
+
+        private static bool CheckBounds(IEnumerable<GameItem> source, Func<GameItem, bool> allowed, GridShape query)
+        {
+            if (GridInventoryIndex.Loading || !(source is List<GameItem> items) || items.Count < 16 ||
+                query?.GetType() != typeof(GridShapeBuilder) ||
+                !StockGeometry)
                 return source.All(allowed);
 
-            var shape = (GridShapeBuilder)slot.itemGridShape;
+            var shape = (GridShapeBuilder)query;
             if (shape.outside != 0)
                 return items.All(allowed);
             int left = shape.minX, right = shape.maxX, top = shape.minY, bottom = shape.maxY;
-            var blockers = _blockers ??= new int[256];
-            int cell = (left + 17 * top) & 255;
+            var blockers = GridInventoryIndex.GetBlockers(items);
+            int cell = GridInventoryIndex.Cell(left, top);
             int hint = blockers[cell] - 1;
             // 只在纯原版形状构成的前缀内提前确认碰撞。自定义形状可能有回调。
-            if ((uint)hint < (uint)items.Count)
+            if ((uint)hint < (uint)items.Count &&
+                items[hint]?.modifiedShape is GridShapeBuilder blocker &&
+                blocker.GetType() == typeof(GridShapeBuilder) &&
+                blocker.minX <= right && blocker.minY <= bottom &&
+                blocker.maxX >= left && blocker.maxY >= top)
             {
                 int index = 0;
-                while (index <= hint && items[index]?.modifiedShape?.GetType() == typeof(GridShapeBuilder))
+                while (index < hint && items[index]?.modifiedShape?.GetType() == typeof(GridShapeBuilder))
                     index++;
-                if (index > hint && !allowed(items[hint]))
+                if (index == hint && !allowed(items[hint]))
                     return false;
             }
             int position = 0;

@@ -8,6 +8,8 @@ using HarmonyLib;
 
 public static class Probe
 {
+    private static void ReversePublicView(List<GameItem> __result) => __result.Reverse();
+
     private sealed class ObservedShape : GridShapeBuilder, GridShape
     {
         internal int Reads;
@@ -69,9 +71,139 @@ public static class Probe
             return Measure(grid, dragged, count);
         }
         var before = counts.Select(RunLayout).ToArray();
+        double SlotPass()
+        {
+            items.Clear();
+            items.AddRange(layout.Take(152));
+            var times = new List<double>(101);
+            for (int pass = 0; pass < 106; pass++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                for (int i = 0; i < items.Count; i++)
+                    if (grid.GetIncompleteItemInventorySlot(items[i]).index != i)
+                        throw new Exception("Wrong slot ordinal");
+                if (pass < 5) continue;
+                times.Add((Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency);
+            }
+            times.Sort();
+            return times[50];
+        }
+        var slotsBefore = SlotPass();
+        double ValidatePass()
+        {
+            var samples = new List<double>();
+            for (int pass = 0; pass < 106; pass++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                foreach (var item in items)
+                    if (!grid.CheckInventorySlotStillValid(item, item.modifiedShape, item.modifiedState))
+                        throw new Exception("Existing non-overlapping slot became invalid");
+                if (pass >= 5)
+                    samples.Add((Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency);
+            }
+            samples.Sort();
+            return samples[50];
+        }
+        var validBefore = ValidatePass();
+        double GroupPass()
+        {
+            var ignored = items.Where((_, i) => (i & 1) == 0).ToList();
+            var samples = new List<double>();
+            for (int pass = 0; pass < 106; pass++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                for (int i = 0; i < items.Count; i++)
+                    if (grid.CheckShapePlacement(dragged, items[i].modifiedShape, ignored) != ((i & 1) == 0))
+                        throw new Exception("Group placement ignored the wrong resident");
+                if (pass >= 5)
+                    samples.Add((Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency);
+            }
+            samples.Sort();
+            return samples[50];
+        }
+        var groupBefore = GroupPass();
         var mod = Assembly.LoadFrom(Environment.GetEnvironmentVariable("PMT_GRID_DLL"));
         var type = mod.GetType("ProbablyMouseTweaks.Targeting.GridPlacementSearch", true);
-        new Harmony("pmt.grid.test").CreateClassProcessor(type).Patch();
+        var harmony = new Harmony("pmt.grid.test");
+        harmony.CreateClassProcessor(type).Patch();
+        foreach (string hook in new[] { "GridSlotLookupHook", "GridWindowHook", "GridMembershipHook" })
+            harmony.CreateClassProcessor(mod.GetType("ProbablyMouseTweaks.Targeting." + hook, true)).Patch();
+        var indexType = mod.GetType("ProbablyMouseTweaks.Targeting.GridInventoryIndex", true);
+        var readInstructions = typeof(PatchProcessor).GetMethods().Single(
+            m => m.Name == "GetCurrentInstructions" && m.GetParameters()[1].ParameterType == typeof(int));
+        foreach (var inventoryType in new[] { typeof(GameGridInventory), typeof(GameGridScrollableInventory) })
+            foreach (var name in new[] { "GetIncompleteItemInventorySlot", "GetItemInventorySlot",
+                "TryInventorySlot", "CheckInventorySlotStillValid", "CheckShapePlacement" })
+            {
+                var original = inventoryType.GetMethods(BindingFlags.Instance | BindingFlags.DeclaredOnly |
+                    BindingFlags.Public).Single(m => m.Name == name);
+                var body = (List<CodeInstruction>)readInstructions.Invoke(null,
+                    new object[] { original, int.MaxValue, null });
+                var lookup = name.StartsWith("Get");
+                if (!body.Any(i => i.operand is MethodInfo m && m.DeclaringType == (lookup ? indexType : type)
+                    && m.Name == (lookup ? "Lookup" : name == "CheckShapePlacement" ? "IsGroupClear" : "IsClear")))
+                    throw new Exception("Unmodified query: " + inventoryType.Name + "." + name);
+            }
+        var work = (Action<long>)AccessTools.Method(indexType, "Work").CreateDelegate(typeof(Action<long>));
+        var window = (PixelWindow)FormatterServices.GetUninitializedObject(typeof(PixelWindow));
+        typeof(PixelWindow).GetProperty("childElement").SetValue(window, grid);
+        var show = (Action<PixelWindow>)AccessTools.Method(indexType, "ScheduleWindow").CreateDelegate(typeof(Action<PixelWindow>));
+        var pending = (System.Collections.ICollection)AccessTools.Field(indexType, "Pending").GetValue(null);
+        AccessTools.Method(indexType, "BeginLoad").Invoke(null, null);
+        show(window);
+        if (pending.Count != 0) throw new Exception("Queued during save decoding");
+        AccessTools.Method(indexType, "EndLoad").Invoke(null, null);
+        show(window);
+        show(window);
+        if (pending.Count != 1) throw new Exception("Window warmup not deduplicated");
+        work(0);
+        if (pending.Count != 1) throw new Exception("Single slice rebuilt the whole inventory");
+        items.RemoveRange(0, 7);
+        items.Reverse();
+        work(Stopwatch.Frequency);
+        if (pending.Count != 0) throw new Exception("Warmup never finished");
+        show(window);
+        if (pending.Count != 0) throw new Exception("Refocusing restarted warmup");
+        var dirty = (Action<List<GameItem>>)AccessTools.Method(indexType, "MembershipChanged")
+            .CreateDelegate(typeof(Action<List<GameItem>>));
+        dirty(items);
+        work(0);
+        items.Reverse();
+        dirty(items);
+        dirty(items);
+        if (pending.Count != 1) throw new Exception("Repeated changes queued multiple builds");
+        work(Stopwatch.Frequency);
+        if (pending.Count != 0) throw new Exception("Reordered inventory did not finish warming");
+        var slotsAfter = SlotPass();
+        var validAfter = ValidatePass();
+        var groupAfter = GroupPass();
+        items.Reverse();
+        items.Insert(0, items[17]);
+        items.RemoveAt(9);
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            GameItem item = items[i];
+            int expected = items.IndexOf(item);
+            if (grid.GetIncompleteItemInventorySlot(item).index != expected ||
+                grid.GetItemInventorySlot(item).index != expected)
+                throw new Exception("Stale slot after reorder or duplicate");
+        }
+        if (grid.GetIncompleteItemInventorySlot(dragged).index != -1)
+            throw new Exception("Missing item acquired slot");
+        var scrollGrid = (GameGridScrollableInventory)FormatterServices.GetUninitializedObject(typeof(GameGridScrollableInventory));
+        AccessTools.Field(typeof(GameGridScrollableInventory), "items").SetValue(scrollGrid, items);
+        scrollGrid.overrideLockInsert = true;
+        foreach (GameItem item in items)
+            if (scrollGrid.GetIncompleteItemInventorySlot(item).index != items.IndexOf(item) ||
+                scrollGrid.GetItemInventorySlot(item).index != items.IndexOf(item))
+                throw new Exception("Scrollable grid slot mismatch");
+        scrollGrid.overrideLockInsert = false;
+        typeof(GameGridScrollableInventory).GetProperty("width").SetValue(scrollGrid, 16);
+        typeof(GameGridScrollableInventory).GetProperty("height").SetValue(scrollGrid, 30);
+        var ignoredAll = new List<GameItem>(items);
+        if (!scrollGrid.CheckShapePlacement(dragged, items[0].modifiedShape, ignoredAll) ||
+            scrollGrid.CheckShapePlacement(dragged, items[0].modifiedShape, new List<GameItem>()))
+            throw new Exception("Scrollable group placement mismatch");
         var after = counts.Select(RunLayout).ToArray();
         items.RemoveAll(i => i.modifiedShape.minX >= 14 && i.modifiedShape.minY >= 28);
         var open = grid.TryFindOneValidInventorySlot(dragged, true);
@@ -101,6 +233,7 @@ public static class Probe
         for (int n = 0; n < 20000; n++)
         {
             if (n % 13 == 0) items.Reverse();
+            if (n % 31 == 0) work(0);
             var resident = (GridShapeBuilder)items[random.Next(items.Count)].modifiedShape;
             resident.SetTransform(random.Next(-2, 18), random.Next(-2, 32), n % 2 == 0, n % 4);
             resident.outside = (byte)(n % 3);
@@ -114,6 +247,16 @@ public static class Probe
         }
         var report = counts.Select((count, i) => $"{count} residents: median " +
             $"{before[i].median:F3} -> {after[i].median:F3} ms, P95 {before[i].p95:F3} -> {after[i].p95:F3} ms");
-        return "PASS 20000 comparisons; reopened slot (14,28)\n" + string.Join("\n", report);
+        AccessTools.Method(indexType, "BeginLoad").Invoke(null, null);
+        if (pending.Count != 0) throw new Exception("Save switch retained pending inventory");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(GameGridInventory), "childItems"),
+            postfix: new HarmonyMethod(AccessTools.Method(typeof(Probe), nameof(ReversePublicView))));
+        AccessTools.Method(indexType, "EndLoad").Invoke(null, null);
+        if (grid.GetIncompleteItemInventorySlot(items[0]).index != items.Count - 1)
+            throw new Exception("Patched inventory view was bypassed");
+        return $"PASS 20000 comparisons; 152 slot queries: {slotsBefore:F3} -> {slotsAfter:F3} ms; " +
+            $"152 full validations: {validBefore:F3} -> {validAfter:F3} ms; " +
+            $"152 group placements: {groupBefore:F3} -> {groupAfter:F3} ms; reopened slot (14,28)\n" +
+            string.Join("\n", report);
     }
 }

@@ -6,6 +6,7 @@ namespace ProbablyMouseTweaks.Core
     public class ModEntry : IMod
     {
         private ModLog _log;
+        private GameObject _host;
 
         public void Init(ModManifest manifest)
         {
@@ -17,16 +18,23 @@ namespace ProbablyMouseTweaks.Core
         public void OnEnable()
         {
             Targeting.GridPlacementSearch.ResetCompatibility();
+            Targeting.GridInventoryIndex.Reset();
+            ModHook.OnGameLoadedInit += Targeting.GridInventoryIndex.BeginLoad;
             ModHook.OnGameLoadedLate += Targeting.GridPlacementSearch.WarmCompatibility;
+            ModHook.OnGameLoadedLate += Targeting.GridInventoryIndex.EndLoad;
             // 每帧 / IMGUI 需要常驻组件（主菜单阶段创建，跨场景保留）。
-            GameObject host = new GameObject("ProbablyMouseTweaks");
-            UnityEngine.Object.DontDestroyOnLoad(host);
-            host.AddComponent<ModRuntime>();
+            _host = new GameObject("ProbablyMouseTweaks");
+            UnityEngine.Object.DontDestroyOnLoad(_host);
+            _host.AddComponent<ModRuntime>();
         }
 
         public void OnDisable()
         {
             ModHook.OnGameLoadedLate -= Targeting.GridPlacementSearch.WarmCompatibility;
+            ModHook.OnGameLoadedInit -= Targeting.GridInventoryIndex.BeginLoad;
+            ModHook.OnGameLoadedLate -= Targeting.GridInventoryIndex.EndLoad;
+            Targeting.GridInventoryIndex.Reset();
+            UnityEngine.Object.Destroy(_host);
         }
     }
 
@@ -37,6 +45,7 @@ namespace ProbablyMouseTweaks.Core
         private void Awake() => useGUILayout = false;
 
         private void Update() => UI.KeyBindPanel.Tick();
+        private void LateUpdate() => Targeting.GridInventoryIndex.Work(System.Diagnostics.Stopwatch.Frequency / 5000);
 
         private void OnGUI() => UI.KeyBindPanel.OnGUI();
     }
