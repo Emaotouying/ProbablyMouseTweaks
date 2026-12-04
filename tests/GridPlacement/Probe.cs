@@ -64,6 +64,32 @@ public static class Probe
         var dragged = Item(0, 0, 2);
         var layout = items.ToArray();
         var counts = new[] { 53, 152, 480 };
+        double BatchSearch(int occupied)
+        {
+            var batch = Enumerable.Range(0, 152).Select(i => Item(i % 16, i / 16, 1)).ToArray();
+            var samples = new List<double>();
+            for (int pass = 0; pass < 12; pass++)
+            {
+                items.Clear();
+                items.AddRange(layout.Take(occupied));
+                long ticks = 0;
+                for (int i = 0; i < batch.Length; i++)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    var result = grid.TryFindOneValidInventorySlot(batch[i]);
+                    ticks += Stopwatch.GetTimestamp() - start;
+                    int cell = occupied + i;
+                    if (result?.itemGridShape.minX != cell % 16 || result.itemGridShape.minY != cell / 16)
+                        throw new Exception("Unexpected batch landing at " + cell);
+                    batch[i].modifiedShape = new GridShapeBuilder(result.itemGridShape);
+                    items.Add(batch[i]);
+                }
+                if (pass > 0) samples.Add(ticks * 1000d / Stopwatch.Frequency);
+            }
+            samples.Sort();
+            return samples[samples.Count / 2];
+        }
+        var batchBefore = new[] { BatchSearch(0), BatchSearch(152) };
         (double median, double p95) RunLayout(int count)
         {
             items.Clear();
@@ -219,6 +245,7 @@ public static class Probe
         if (!scrollGrid.CheckShapePlacement(dragged, items[0].modifiedShape, ignoredAll) ||
             scrollGrid.CheckShapePlacement(dragged, items[0].modifiedShape, new List<GameItem>()))
             throw new Exception("Scrollable group placement mismatch");
+        var batchAfter = new[] { BatchSearch(0), BatchSearch(152) };
         var after = counts.Select(RunLayout).ToArray();
         items.RemoveAll(i => i.modifiedShape.minX >= 14 && i.modifiedShape.minY >= 28);
         var open = grid.TryFindOneValidInventorySlot(dragged, true);
@@ -272,6 +299,7 @@ public static class Probe
         return $"PASS 20000 comparisons; 152 slot queries: {slotsBefore:F3} -> {slotsAfter:F3} ms; " +
             $"152 full validations: {validBefore:F3} -> {validAfter:F3} ms; " +
             $"152 group placements: {groupBefore:F3} -> {groupAfter:F3} ms; reopened slot (14,28)\n" +
-            string.Join("\n", report);
+            string.Join("\n", report) + $"\n152 sequential searches (empty / 152 occupied): " +
+            $"{batchBefore[0]:F2} -> {batchAfter[0]:F2} ms / {batchBefore[1]:F2} -> {batchAfter[1]:F2} ms";
     }
 }
