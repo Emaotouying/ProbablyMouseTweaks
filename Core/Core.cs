@@ -16,6 +16,8 @@ namespace ProbablyMouseTweaks.Core
 
         public void OnEnable()
         {
+            Targeting.GridPlacementSearch.ResetCompatibility();
+            ModHook.OnGameLoadedLate += Targeting.GridPlacementSearch.WarmCompatibility;
             // 每帧 / IMGUI 需要常驻组件（主菜单阶段创建，跨场景保留）。
             GameObject host = new GameObject("ProbablyMouseTweaks");
             UnityEngine.Object.DontDestroyOnLoad(host);
@@ -24,6 +26,7 @@ namespace ProbablyMouseTweaks.Core
 
         public void OnDisable()
         {
+            ModHook.OnGameLoadedLate -= Targeting.GridPlacementSearch.WarmCompatibility;
         }
     }
 
