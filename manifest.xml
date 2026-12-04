@@ -3,7 +3,7 @@
   <ID>probably_mouse_tweaks</ID>
   <Name>可能是鼠标手势</Name>
   <Author>ZhiGeBaiShui</Author>
-  <ModVersion>3.2.3.12</ModVersion>
+  <ModVersion>3.2.3.13</ModVersion>
   <Description>拖拽中按触发键直接对目标生效：倒液体、宰杀老鼠、快速换电池、切肉加工等；装备工具后左键划刷、框选批量、Home 改键。省掉「先放下物品、再对目标点一次」这一步。</Description>
   <GameVersions>
     <Version>0.46</Version>

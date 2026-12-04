@@ -228,12 +228,27 @@ namespace ProbablyMouseTweaks.Targeting
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
             => GridInventoryIndex.ReplaceIndexLookup(instructions, __originalMethod.DeclaringType);
     }
-    [HarmonyPatch(typeof(WindowsHandler), nameof(WindowsHandler.TryAddWindow))]
+    [HarmonyPatch]
     internal static class GridWindowHook
     {
-        private static void Postfix(bool __result, PixelWindow window)
+        private static IEnumerable<MethodBase> TargetMethods()
         {
-            if (__result) GridInventoryIndex.ScheduleWindow(window);
+            yield return AccessTools.DeclaredMethod(typeof(PixelWindow), nameof(PixelWindow.Show), Type.EmptyTypes);
+            yield return AccessTools.DeclaredMethod(typeof(PixelWindow), nameof(PixelWindow.Show),
+                new[] { typeof(UnityEngine.Vector2), typeof(UnityEngine.Vector2), typeof(bool) });
+        }
+
+        // Show 与 ToFront 共用 TryAddWindow。只有真正显示窗口的调用点需要预热。
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            => instructions.MethodReplacer(
+                AccessTools.DeclaredMethod(typeof(WindowsHandler), nameof(WindowsHandler.TryAddWindow)),
+                AccessTools.DeclaredMethod(typeof(GridWindowHook), nameof(AddShownWindow)));
+
+        private static bool AddShownWindow(PixelWindow window)
+        {
+            bool added = WindowsHandler.TryAddWindow(window);
+            if (added) GridInventoryIndex.ScheduleWindow(window);
+            return added;
         }
     }
 

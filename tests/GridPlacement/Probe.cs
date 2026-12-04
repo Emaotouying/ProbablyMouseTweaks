@@ -131,6 +131,21 @@ public static class Probe
         var indexType = mod.GetType("ProbablyMouseTweaks.Targeting.GridInventoryIndex", true);
         var readInstructions = typeof(PatchProcessor).GetMethods().Single(
             m => m.Name == "GetCurrentInstructions" && m.GetParameters()[1].ParameterType == typeof(int));
+        var windowHook = mod.GetType("ProbablyMouseTweaks.Targeting.GridWindowHook", true);
+        var register = AccessTools.Method(windowHook, "AddShownWindow");
+        var addWindow = AccessTools.Method(typeof(WindowsHandler), "TryAddWindow");
+        var showAt = AccessTools.DeclaredMethod(typeof(PixelWindow), "Show",
+            new[] { typeof(UnityEngine.Vector2), typeof(UnityEngine.Vector2), typeof(bool) });
+        foreach (var method in typeof(PixelWindow).GetMethods().Where(m => m.Name == "Show" || m.Name == "ToFront"))
+        {
+            var body = (List<CodeInstruction>)readInstructions.Invoke(null, new object[] { method, int.MaxValue, null });
+            bool refocus = method.Name == "ToFront";
+            bool forwards = method.Name == "Show" && method.GetParameters().Length == 2;
+            if (body.Count(i => i.Calls(register)) != (refocus || forwards ? 0 : 1) ||
+                body.Count(i => i.Calls(addWindow)) != (refocus ? 1 : 0) ||
+                (forwards && !body.Any(i => i.Calls(showAt))))
+                throw new Exception("Unexpected window registration path: " + method);
+        }
         foreach (var inventoryType in new[] { typeof(GameGridInventory), typeof(GameGridScrollableInventory) })
             foreach (var name in new[] { "GetIncompleteItemInventorySlot", "GetItemInventorySlot",
                 "TryInventorySlot", "CheckInventorySlotStillValid", "CheckShapePlacement" })
