@@ -24,8 +24,17 @@ namespace ProbablyMouseTweaks.Targeting
         // 下标只用于寻找候选，命中仍需用当次原版谓词确认。
         private static bool? _stockGeometry;
 
-        internal static void ResetCompatibility() => _stockGeometry = null;
-        internal static void WarmCompatibility() => _stockGeometry = GeometryIsUnpatched();
+        internal static void ResetCompatibility()
+        {
+            _stockGeometry = null;
+            BatchGridSearch.StockSearch = BatchGridSearch.StockChildren = false;
+        }
+
+        internal static void WarmCompatibility()
+        {
+            _stockGeometry = GeometryIsUnpatched();
+            BatchGridSearch.CheckCompatibility();
+        }
         internal static bool StockGeometry => _stockGeometry ??= GeometryIsUnpatched();
 
         private static bool GeometryIsUnpatched()

@@ -157,6 +157,13 @@ public static class Probe
         var indexType = mod.GetType("ProbablyMouseTweaks.Targeting.GridInventoryIndex", true);
         var readInstructions = typeof(PatchProcessor).GetMethods().Single(
             m => m.Name == "GetCurrentInstructions" && m.GetParameters()[1].ParameterType == typeof(int));
+        GroupTransfers.InstallRendererSubstitutes(harmony);
+        string transfersBefore = GroupTransfers.Measure(out var referenceTransfers);
+        foreach (string hook in new[] { "BatchGridSearch", "ItemInventoryWalk" })
+            harmony.CreateClassProcessor(mod.GetType("ProbablyMouseTweaks.Targeting." + hook, true)).Patch();
+        AccessTools.Method(type, "WarmCompatibility").Invoke(null, null);
+        string transfersAfter = GroupTransfers.Measure(out var actualTransfers);
+        if (!referenceTransfers.SequenceEqual(actualTransfers)) throw new Exception("Batch transfer callback or placement mismatch");
         var windowHook = mod.GetType("ProbablyMouseTweaks.Targeting.GridWindowHook", true);
         var register = AccessTools.Method(windowHook, "AddShownWindow");
         var addWindow = AccessTools.Method(typeof(WindowsHandler), "TryAddWindow");
@@ -188,6 +195,36 @@ public static class Probe
         var work = (Action<long>)AccessTools.Method(indexType, "Work").CreateDelegate(typeof(Action<long>));
         var window = (PixelWindow)FormatterServices.GetUninitializedObject(typeof(PixelWindow));
         typeof(PixelWindow).GetProperty("childElement").SetValue(window, grid);
+        var walkType = mod.GetType("ProbablyMouseTweaks.Targeting.ItemInventoryWalk", true);
+        var find = (Func<GraphNodeStorage, Func<GameInventory,bool>, Func<GameInventory,bool>, List<GameInventory>>)
+            AccessTools.Method(walkType, "Inventories").CreateDelegate(
+                typeof(Func<GraphNodeStorage, Func<GameInventory,bool>, Func<GameInventory,bool>, List<GameInventory>>));
+        var leaf = Item(0, 0, 1);
+        foreach (string property in new[] { "contentWindow", "examineWindow" })
+        {
+            AccessTools.Property(typeof(GameItem), property).SetValue(leaf, window);
+            if (!find(leaf, null, null).SequenceEqual(new[] { grid })) throw new Exception("Lost inventory: " + property);
+            AccessTools.Property(typeof(GameItem), property).SetValue(leaf, null);
+        }
+        double EmptyWalk(Func<GraphNodeStorage, Func<GameInventory,bool>, Func<GameInventory,bool>, List<GameInventory>> query)
+        {
+            var samples = new List<double>();
+            for (int pass = 0; pass < 22; pass++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                for (int i = 0; i < 34732; i++)
+                    if (query(leaf, null, null).Count != 0) throw new Exception("Leaf acquired a child");
+                if (pass > 0) samples.Add((Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency);
+            }
+            samples.Sort();
+            return samples[10];
+        }
+        double walkBefore = EmptyWalk(GraphUtils.FindChildrenType<GameInventory>), walkAfter = EmptyWalk(find);
+        foreach (var method in new[] { AccessTools.Method(typeof(GameItemElement), "ValidateSelectLocked"),
+            AccessTools.Method(typeof(GameItem), "ComputeModifiedShapeState") })
+            if (!((List<CodeInstruction>)readInstructions.Invoke(null, new object[] { method, int.MaxValue, null }))
+                .Any(i => i.Calls(AccessTools.Method(walkType, "Inventories"))))
+                throw new Exception("Missing leaf optimization: " + method);
         var show = (Action<PixelWindow>)AccessTools.Method(indexType, "ScheduleWindow").CreateDelegate(typeof(Action<PixelWindow>));
         var pending = (System.Collections.ICollection)AccessTools.Field(indexType, "Pending").GetValue(null);
         AccessTools.Method(indexType, "BeginLoad").Invoke(null, null);
@@ -241,6 +278,17 @@ public static class Probe
         scrollGrid.overrideLockInsert = false;
         typeof(GameGridScrollableInventory).GetProperty("width").SetValue(scrollGrid, 16);
         typeof(GameGridScrollableInventory).GetProperty("height").SetValue(scrollGrid, 30);
+        var denseScroll = layout.Take(48).ToList();
+        AccessTools.Field(typeof(GameGridScrollableInventory), "items").SetValue(scrollGrid, denseScroll);
+        var single = Item(0, 0, 1);
+        var scrollLanding = scrollGrid.TryFindOneValidInventorySlot(single);
+        if (scrollLanding?.itemGridShape.minX != 0 || scrollLanding.itemGridShape.minY != 3)
+            throw new Exception("Scrollable batch landing mismatch");
+        denseScroll.RemoveAt(18);
+        scrollLanding = scrollGrid.TryFindOneValidInventorySlot(single);
+        if (scrollLanding?.itemGridShape.minX != 2 || scrollLanding.itemGridShape.minY != 1)
+            throw new Exception("Skipped a hole in the scrollable inventory");
+        AccessTools.Field(typeof(GameGridScrollableInventory), "items").SetValue(scrollGrid, items);
         var ignoredAll = new List<GameItem>(items);
         if (!scrollGrid.CheckShapePlacement(dragged, items[0].modifiedShape, ignoredAll) ||
             scrollGrid.CheckShapePlacement(dragged, items[0].modifiedShape, new List<GameItem>()))
@@ -300,6 +348,7 @@ public static class Probe
             $"152 full validations: {validBefore:F3} -> {validAfter:F3} ms; " +
             $"152 group placements: {groupBefore:F3} -> {groupAfter:F3} ms; reopened slot (14,28)\n" +
             string.Join("\n", report) + $"\n152 sequential searches (empty / 152 occupied): " +
-            $"{batchBefore[0]:F2} -> {batchAfter[0]:F2} ms / {batchBefore[1]:F2} -> {batchAfter[1]:F2} ms";
+            $"{batchBefore[0]:F2} -> {batchAfter[0]:F2} ms / {batchBefore[1]:F2} -> {batchAfter[1]:F2} ms\n" +
+            $"34732 leaf inventory walks: {walkBefore:F2} -> {walkAfter:F2} ms\n.13 logic: {transfersBefore}\n.14 logic: {transfersAfter}";
     }
 }

@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.Serialization;
+using HarmonyLib;
+
+internal static class GroupTransfers
+{
+    private static bool SkipDrawing() => false;
+
+    private static bool RefreshResidents(List<GameItem> ___items)
+    {
+        foreach (GameItem resident in ___items) resident.Validate();
+        return false;
+    }
+
+    internal static void InstallRendererSubstitutes(Harmony harmony)
+    {
+        var skip = new HarmonyMethod(typeof(GroupTransfers), nameof(SkipDrawing));
+        foreach (string method in new[] { "SetRenderingParent", "RemoveRenderingParent" })
+            harmony.Patch(AccessTools.Method(typeof(PixelElement), method), prefix: skip);
+        harmony.Patch(AccessTools.Method(typeof(GameItemElement), "ValidateSelectLocked"), prefix: skip);
+        harmony.Patch(AccessTools.Method(typeof(GameGridInventory), "Validate"),
+            prefix: new HarmonyMethod(typeof(GroupTransfers), nameof(RefreshResidents)));
+        OverlayHandler.current = (OverlayHandler)FormatterServices.GetUninitializedObject(typeof(OverlayHandler));
+    }
+
+    private static GameGridInventory Grid(int height, List<GameItem> items)
+    {
+        var grid = (GameGridInventory)FormatterServices.GetUninitializedObject(typeof(GameGridInventory));
+        AccessTools.Field(typeof(GameGridInventory), "items").SetValue(grid, items);
+        AccessTools.Property(typeof(GameGridInventory), "inventoryShape").SetValue(grid,
+            new GridShapeBuilder(16, height).SetDataFill(0));
+        return grid;
+    }
+
+    private static GameItem Item(GameInventory home, int cell)
+    {
+        var item = (GameItem)FormatterServices.GetUninitializedObject(typeof(GameItemElement));
+        item.shape = new GridShapeBuilder(1, 1).SetDataFill(1);
+        item.modifiedShape = new GridShapeBuilder(item.shape).SetPosition(cell % 16, cell / 16);
+        item.modifiedState = item.state = new TagSystem();
+        item.unitCount = 1;
+        item.parentInventory = home;
+        return item;
+    }
+
+    internal static string Measure(out List<string> outcomes)
+    {
+        outcomes = new List<string>();
+        var report = new List<string>();
+        foreach (string mode in new[] { "empty", "half", "stack", "limited", "callback" })
+        {
+            var samples = new List<double>();
+            for (int pass = 0; pass < 22; pass++)
+            {
+                var oldItems = new List<GameItem>();
+                var residents = new List<GameItem>();
+                var source = Grid(30, oldItems);
+                var dest = Grid(mode == "limited" ? 10 : 30, residents);
+                int occupied = mode == "empty" ? 0 : mode == "limited" ? 12 : 152;
+                var incoming = Enumerable.Range(0, 152).Select(i => Item(source, i)).ToArray();
+                oldItems.AddRange(incoming);
+                residents.AddRange(Enumerable.Range(0, occupied).Select(i => Item(dest, i)));
+                if (mode == "stack")
+                {
+                    foreach (var item in incoming.Concat(residents))
+                        item.mayStackItemFunc = (a,b) => true;
+                    dest.maxSlotAmountItemFunc = (item, inv, slot) => 999;
+                }
+                int checks = 0;
+                if (mode == "callback")
+                    dest.mayInventoryAddItemFunc = (item, inv) => {
+                        if (++checks == 5) ((GridShapeBuilder)residents[0].modifiedShape).SetPosition(15,29);
+                        return true;
+                    };
+                var events = new List<int>();
+                for (int i = 0; i < incoming.Length; i++)
+                {
+                    int id = i;
+                    incoming[i].onSlotRemoveItemFunc = (item,inv,slot) => events.Add(id);
+                    incoming[i].onSlotAddItemFunc = (item,inv,slot) => events.Add(~id);
+                    incoming[i].onChangeAmountItemFunc = item => events.Add(1000 + id);
+                }
+                long start = Stopwatch.GetTimestamp();
+                int moved = 0;
+                foreach (var item in incoming) moved += 1 - GraphUtils.TryAcceptAll(dest, item);
+                foreach (var item in incoming) item.Validate();
+                double elapsed = (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency;
+                if (pass > 0) samples.Add(elapsed);
+                int expected = mode == "limited" ? 148 : 152;
+                if (moved != expected || oldItems.Count != incoming.Length - expected ||
+                    residents.Sum(item => item.unitCount) != occupied + expected ||
+                    oldItems.Any(item => item.parentInventory != source) || residents.Any(item => item.parentInventory != dest))
+                    throw new Exception($"Transfer {mode}: moved={moved} source={oldItems.Count} dest={residents.Count} total={residents.Sum(item => item.unitCount)}");
+                if (pass == 0)
+                    outcomes.Add(mode + "/" + checks + "/" + string.Join(",", events) + "/" +
+                        string.Join(",", residents.Select(item => item.modifiedShape.minX + 16 * item.modifiedShape.minY + ":" + item.unitCount)) +
+                        "/" + string.Join(",", incoming.Select(item => item.parentInventory == dest ? item.modifiedShape.minX + 16 * item.modifiedShape.minY : -1)));
+            }
+            samples.Sort();
+            report.Add($"{mode} median/P95 {samples[10]:F2}/{samples[19]:F2} ms");
+        }
+        return string.Join(", ", report);
+    }
+}
