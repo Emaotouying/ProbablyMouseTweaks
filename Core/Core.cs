@@ -30,6 +30,9 @@ namespace ProbablyMouseTweaks.Core
     // 每帧与 IMGUI 入口（替代 MelonMod.OnUpdate / OnGUI）。
     public class ModRuntime : MonoBehaviour
     {
+        // 面板控件均使用固定 Rect，无需 Unity 为每次 GUI 事件准备自动布局。
+        private void Awake() => useGUILayout = false;
+
         private void Update() => UI.KeyBindPanel.Tick();
 
         private void OnGUI() => UI.KeyBindPanel.OnGUI();

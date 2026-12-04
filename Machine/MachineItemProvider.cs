@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 
 namespace ProbablyMouseTweaks.Machine
 {
@@ -26,13 +27,19 @@ namespace ProbablyMouseTweaks.Machine
         private const string MachineTag = "MACHINE";
         private const string MachineTypeName = "MACHINE";
 
+        // 慢松手日志按前后差值取样。仅包围本模组的收集，不修改游戏库存方法。
+        [ThreadStatic] internal static long CollectionTicks;
+        [ThreadStatic] internal static long Collections;
+        [ThreadStatic] internal static long SlotChecks;
+
         // 返回机器内部的所有合法物品（不含机器自身）。
-        // 非机器或无内容时返回空 List，不返回 null。
-        internal static System.Collections.Generic.List<GameItem> GetContainedItems(GameItem machine)
+        // 调用方已判定为机器。
+        internal static Collector GetContainedItems(GameItem machine)
         {
-            var collector = new Collector();
-            if (!IsMachine(machine))
-                return collector.Items;
+            long priorTicks = CollectionTicks;
+            long start = Stopwatch.GetTimestamp();
+            var collector = Collector.Rent();
+            Collections++;
 
             // 主路径：children 图。实测机器内容物正是挂在这里。
             System.Collections.Generic.List<GraphNodeStorage> children = machine.children;
@@ -44,10 +51,12 @@ namespace ProbablyMouseTweaks.Machine
 
             // 兜底：个别机器的内容物可能只挂在 contentWindow 下；重叠部分由 Collector 按指针去重。
             PixelWindow contentWindow = machine.contentWindow;
-            if (contentWindow != null)
+            if (contentWindow != null && (children == null || !children.Contains(contentWindow)))
                 collector.Walk(contentWindow as GraphNodeStorage, 0);
 
-            return collector.Items;
+            // 若槽位回调重入，外层的时间已经包含内层耗时。
+            CollectionTicks = priorTicks + (Stopwatch.GetTimestamp() - start);
+            return collector;
         }
 
         // 传入的对象是不是「机器」。
@@ -95,12 +104,28 @@ namespace ProbablyMouseTweaks.Machine
             if (inventory == null)
                 return false;
 
+            SlotChecks++;
             return inventory.CheckInventorySlotStillValid(item, item.modifiedShape, item.modifiedState);
         }
 
         // 收集上下文：结果列表 + 去重集合。用嵌套类而非多传参数，避免递归签名膨胀。
-        private sealed class Collector
+        internal sealed class Collector : IDisposable
         {
+            [ThreadStatic] private static System.Collections.Generic.Stack<Collector> _available;
+
+            internal static Collector Rent()
+            {
+                _available ??= new System.Collections.Generic.Stack<Collector>();
+                return _available.Count == 0 ? new Collector() : _available.Pop();
+            }
+
+            public void Dispose()
+            {
+                Items.Clear();
+                _seen.Clear();
+                _available.Push(this);
+            }
+
             internal readonly System.Collections.Generic.List<GameItem> Items =
                 new System.Collections.Generic.List<GameItem>();
 
@@ -144,9 +169,7 @@ namespace ProbablyMouseTweaks.Machine
             // 只收合法物品；按底层指针去重，避免同一物品被多条路径重复收集。
             private void Add(GameItem item)
             {
-                if (!IsValidContainedItem(item))
-                    return;
-                if (_seen.Add(item))
+                if (_seen.Add(item) && IsValidContainedItem(item))
                     Items.Add(item);
             }
         }

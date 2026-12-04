@@ -22,8 +22,17 @@ namespace ProbablyMouseTweaks.Targeting
         // 原版 EndDrag 执行期间：放行（那里的刷新用于松手收尾，拦了会"物品消失"）。
         public static bool InEndDrag = false;
 
+        internal static GameItemElement TimedItem;
+        internal static long LastValidateStart;
+
         private static bool Prefix(GameItemElement __instance)
         {
+            if (InEndDrag)
+            {
+                if (ReferenceEquals(__instance, TimedItem))
+                    LastValidateStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                return true;
+            }
             if (!IsDragged(__instance))
                 return true;
 
@@ -35,9 +44,6 @@ namespace ProbablyMouseTweaks.Targeting
         // 拖拽中（且不在 EndDrag 收尾）→ 拦拖拽元素的 Validate。
         private static bool IsDragged(GameItemElement element)
         {
-            if (InEndDrag)
-                return false;
-
             ItemMouseDragHandler drag = ItemMouseDragHandler.current;
             if (drag == null || !drag.IsDraggingItem)
                 return false;

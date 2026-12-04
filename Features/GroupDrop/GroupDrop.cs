@@ -10,13 +10,12 @@ namespace ProbablyMouseTweaks.Features
     // 不涉及 flag 标记（批量操作按次执行，不需要防重复）。
     internal static class GroupDrop
     {
-        private static bool _active;        // 本次框选松手是否在跟踪中（OnEventRelease 执行期间）
-        private static System.Collections.Generic.List<GameItem> _sources;   // 框选的物品
-        private static GameItem _target;    // 悬停的目标
-        private static long[] _before;      // 松手流程开始时这批物品的指纹
+        private static InteractionLayer.PairLists _pair;
+        private static readonly System.Collections.Generic.HashSet<GameItem> SourceSet = new System.Collections.Generic.HashSet<GameItem>();
+        private static ItemSnapshot _before;      // 松手流程开始时这批物品的状态快照
         private static bool _nativeCalled;  // 原版有没有对这批物品执行过有效 target
 
-        // 松手流程开始（挂在 OnEventRelease 的 Prefix）：记录框选物品 / 目标 / 指纹。
+        // 松手流程开始（挂在 OnEventRelease 的 Prefix）：记录框选物品 / 目标 / 状态快照。
         // 框选列表 / 悬停目标由 Harmony 从 handler 的私有字段注入（selectedItems / hoverItem）。
         // runOriginal 为 false 表示原方法已被其它补丁拦断 —— 不跟踪（让位）。
         internal static void EnterDrop(
@@ -28,17 +27,26 @@ namespace ProbablyMouseTweaks.Features
             if (!runOriginal || !Input.GetMouseButtonUp(0))
                 return;
 
-            if (!hasSelection)
+            if (!hasSelection || hover == null)
                 return;
 
-            System.Collections.Generic.List<GameItem> sources = SourceProvider.ResolveGroup(selected);
-            if (sources == null || hover == null)
+            var pair = InteractionLayer.PairLists.Rent();
+            for (int i = 0; i < selected.Count; i++)
+            {
+                var item = selected[i];
+                if (item != null && !item.IsDestroyed())
+                    pair.Sources.Add(item);
+            }
+            if (pair.Sources.Count == 0)
+            {
+                pair.Dispose();
                 return;
+            }
 
-            _active = true;
-            _sources = sources;
-            _target = hover;
-            _before = ItemStateTracker.Fingerprints(sources);
+            pair.Targets.Add(hover);
+            _pair = pair;
+            SourceSet.Clear();
+            _before = ItemSnapshot.Capture(pair.Sources);
             _nativeCalled = false;
         }
 
@@ -46,46 +54,40 @@ namespace ProbablyMouseTweaks.Features
         // 空水瓶 / 满水容器这一下必然倒不出东西，不计入有效 target。
         internal static void ObserveNativeTarget(GameItem source, GameItem target)
         {
-            if (!_active || target != _target)
+            if (_pair == null || _nativeCalled || target != _pair.Targets[0])
                 return;
 
-            for (int i = 0; i < _sources.Count; i++)
+            // 常见的第一个目标无需建索引。批量无效倒液或乱序回调复用同一份成员表。
+            if (_pair.Sources[0] != source)
             {
-                if (_sources[i] != source)
-                    continue;
-
-                if (ItemInteraction.IsIneffectivePour(source, target))
+                if (SourceSet.Count == 0)
+                    foreach (GameItem item in _pair.Sources)
+                        SourceSet.Add(item);
+                if (!SourceSet.Contains(source))
                     return;
-
-                _nativeCalled = true;
-                return;
             }
+
+            _nativeCalled = !ItemInteraction.IsIneffectivePour(source, target);
         }
 
         // 松手流程结束（挂在 OnEventRelease 的 Postfix）：原版没执行过有效 target、且这批物品状态没变时才执行我们的交互。
         // runOriginal 为 false（被其它补丁拦断）→ 让位，什么都不做。
         internal static void ExitDrop(bool runOriginal)
         {
-            if (!_active)
+            if (_pair == null)
                 return;
 
-            _active = false;
+            using var pair = _pair;
+            _pair = null;
+            SourceSet.Clear();
+            using (var before = _before)
+            {
+                _before = null;
+                if (!runOriginal || _nativeCalled || before.HasChanged(pair.Sources))
+                    return;
+            }
 
-            if (!runOriginal)
-                return;
-
-            // 原版已经执行过有效 target → 采用原版的结果。
-            if (_nativeCalled)
-                return;
-
-            // 这批物品的状态已经变了（原版或其它 mod 做了事）→ 采用既成结果。
-            if (ItemStateTracker.IsChanged(_before, ItemStateTracker.Fingerprints(_sources)))
-                return;
-
-            InteractionLayer.Apply(
-                _sources,
-                new System.Collections.Generic.List<GameItem> { _target },
-                out _);
+            InteractionLayer.Apply(pair.Sources, pair.Targets, out _);
         }
     }
 }

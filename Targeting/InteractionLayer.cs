@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using ProbablyMouseTweaks.Machine;
 
 namespace ProbablyMouseTweaks.Targeting
@@ -8,15 +10,12 @@ namespace ProbablyMouseTweaks.Targeting
     //   ① 正向          ② 正向 + 拆开机器
     //   ③ 反向          ④ 反向 + 拆开机器
     //
-    // 「有没有效果」是双重门禁，任一成立即为有效果：
-    //   · 指纹变化（ItemInteraction.ApplyPairs 返回值，含机器内部物品）；
-    //   · 有效 target（ApplyPairs 的 effective，排除空瓶 / 满容器这类必然无效的液体转移）。
+    // 每一步完成全部配对，普通 Target 或已观测到的状态变化均视为生效。
     //
-    // ⚠️ 本文件不要 using System.Collections.Generic。
     internal static class InteractionLayer
     {
         // 目标未被作用过时执行一次交互（含 flag 去重与打标）；返回有没有发生变化。
-        // interacted：是否派发过交互（门禁通过），与"指纹有没有变化"无关。
+        // interacted：是否派发过交互（门禁通过），与"状态有没有变化"无关。
         // flag 由调用方在"本轮结束"时用 ItemStateTracker.ClearFlags 清理。
         // 两个都是机器时，拆分机器时排除电池（玩家交互两台机器基本不是为了互换电池）。
         internal static bool TryApply(GameItem item, GameItem target, out bool interacted)
@@ -26,67 +25,67 @@ namespace ProbablyMouseTweaks.Targeting
             if (ItemStateTracker.IsFlagged(target))
                 return false;
 
-            bool excludeBattery = MachineItemProvider.IsMachine(item) && MachineItemProvider.IsMachine(target);
+            bool sourceMachine = MachineItemProvider.IsMachine(item);
+            bool targetMachine = MachineItemProvider.IsMachine(target);
 
-            bool changed = Apply(
-                new System.Collections.Generic.List<GameItem> { item },
-                new System.Collections.Generic.List<GameItem> { target },
-                out interacted,
-                excludeBattery);
+            using var pair = PairLists.Rent();
+            pair.Sources.Add(item);
+            pair.Targets.Add(target);
+            bool changed = Apply(pair.Sources, pair.Targets, out interacted,
+                sourceMachine || targetMachine, sourceMachine && targetMachine);
 
             ItemStateTracker.Flag(target);
             return changed;
         }
 
-        // 执行 a 与 b 之间的交互；返回**有没有任何一步产生了效果**（指纹变化或有效 target）。
+        // 执行 a 与 b 之间的交互；返回**有没有任何一步产生了效果**（状态变化或有效 target）。
         // interacted：是否有任何一步派发过交互（门禁通过）。
         // excludeBattery：拆分机器时排除电池（两个都是机器的场景）。
         internal static bool Apply(
-            System.Collections.Generic.List<GameItem> a,
-            System.Collections.Generic.List<GameItem> b,
-            out bool interacted,
-            bool excludeBattery = false)
+            List<GameItem> a,
+            List<GameItem> b,
+            out bool interacted)
         {
             interacted = false;
 
             if (a == null || b == null || a.Count == 0 || b.Count == 0)
                 return false;
 
-            bool mayHaveMachine = HasMachine(a) || HasMachine(b);
+            return Apply(a, b, out interacted, HasMachine(a) || HasMachine(b), false);
+        }
 
-            bool forward = ItemInteraction.ApplyPairs(a, b, out bool forwardInteracted, out bool forwardEffective);
-            interacted |= forwardInteracted;
-            if (forward || forwardEffective)
+        private static bool Apply(List<GameItem> a, List<GameItem> b, out bool interacted,
+            bool mayHaveMachine, bool excludeBattery)
+        {
+            bool forward = ItemInteraction.ApplyPairs(a, b, out bool forwardInteracted);
+            interacted = forwardInteracted;
+            if (forward)
                 return true;
 
             if (mayHaveMachine)
             {
-                bool forwardMachines = ItemInteraction.ApplyPairs(
-                    ExpandMachines(a, excludeBattery), ExpandMachines(b, excludeBattery),
-                    out bool forwardMachineInteracted, out bool forwardMachineEffective);
+                bool forwardMachines = ApplyMachinePairs(a, b, excludeBattery, out bool forwardMachineInteracted);
                 interacted |= forwardMachineInteracted;
-                if (forwardMachines || forwardMachineEffective)
+                if (forwardMachines)
                     return true;
             }
 
-            bool reverse = ItemInteraction.ApplyPairs(b, a, out bool reverseInteracted, out bool reverseEffective);
+            bool reverse = ItemInteraction.ApplyPairs(b, a, out bool reverseInteracted);
             interacted |= reverseInteracted;
-            if (reverse || reverseEffective)
+            if (reverse)
                 return true;
 
             if (mayHaveMachine)
             {
-                bool reverseMachines = ItemInteraction.ApplyPairs(
-                    ExpandMachines(b, excludeBattery), ExpandMachines(a, excludeBattery),
-                    out bool reverseMachineInteracted, out bool reverseMachineEffective);
+                bool reverseMachines = ApplyMachinePairs(b, a, excludeBattery, out bool reverseMachineInteracted);
                 interacted |= reverseMachineInteracted;
-                return reverseMachines || reverseMachineEffective;
+                return reverseMachines;
             }
 
             return false;
         }
 
-        private static bool HasMachine(System.Collections.Generic.List<GameItem> items)
+        private static bool HasMachine(List<GameItem> items)
         {
             for (int i = 0; i < items.Count; i++)
             {
@@ -96,14 +95,44 @@ namespace ProbablyMouseTweaks.Targeting
             return false;
         }
 
-        // 机器换成它内部的物品；非机器原样保留。
-        // excludeBattery：拆出的内部物品里跳过电池。
-        private static System.Collections.Generic.List<GameItem> ExpandMachines(
-            System.Collections.Generic.List<GameItem> items,
-            bool excludeBattery)
+        private static bool ApplyMachinePairs(
+            List<GameItem> sources,
+            List<GameItem> targets,
+            bool excludeBattery,
+            out bool interacted)
         {
-            var result = new System.Collections.Generic.List<GameItem>(items.Count);
+            using var pair = PairLists.Rent();
+            ExpandMachines(sources, excludeBattery, pair.Sources);
+            ExpandMachines(targets, excludeBattery, pair.Targets, pair.MachineEnds);
+            return ItemInteraction.ApplyPairs(pair.Sources, pair.Targets, out interacted, pair.MachineEnds);
+        }
 
+        // 每次展开都重读当前机器。原始配对及回调重入期间，各自独占列表。
+        internal sealed class PairLists : IDisposable
+        {
+            [ThreadStatic] private static Stack<PairLists> _available;
+            internal readonly List<GameItem> Sources = new List<GameItem>();
+            internal readonly List<GameItem> Targets = new List<GameItem>();
+            internal readonly List<int> MachineEnds = new List<int>();
+
+            internal static PairLists Rent()
+            {
+                _available ??= new Stack<PairLists>();
+                return _available.Count == 0 ? new PairLists() : _available.Pop();
+            }
+
+            public void Dispose()
+            {
+                Sources.Clear();
+                Targets.Clear();
+                MachineEnds.Clear();
+                _available.Push(this);
+            }
+        }
+
+        private static void ExpandMachines(List<GameItem> items, bool excludeBattery,
+            List<GameItem> result, List<int> machineEnds = null)
+        {
             for (int i = 0; i < items.Count; i++)
             {
                 GameItem item = items[i];
@@ -112,9 +141,10 @@ namespace ProbablyMouseTweaks.Targeting
 
                 if (MachineItemProvider.IsMachine(item))
                 {
-                    System.Collections.Generic.List<GameItem> inner =
-                        MachineItemProvider.GetContainedItems(item);
+                    using var contents = MachineItemProvider.GetContainedItems(item);
+                    var inner = contents.Items;
 
+                    int start = result.Count;
                     for (int j = 0; j < inner.Count; j++)
                     {
                         if (excludeBattery && inner[j].IsTag("power_source_item"))
@@ -122,14 +152,17 @@ namespace ProbablyMouseTweaks.Targeting
 
                         result.Add(inner[j]);
                     }
+                    if (machineEnds != null)
+                        for (int j = start; j < result.Count; j++)
+                            machineEnds.Add(result.Count);
                 }
                 else
                 {
                     result.Add(item);
+                    machineEnds?.Add(0);
                 }
             }
 
-            return result;
         }
     }
 }

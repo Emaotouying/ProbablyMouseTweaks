@@ -15,7 +15,7 @@ namespace ProbablyMouseTweaks.Features
         private static bool _interacted;           // 本轮是否派发过交互（与指纹变化无关，翻转放行用）
 
         // 每帧调用（挂在 ItemMouseDragHandler.OnEventUpdate 上）：按住期间持续施加交互。
-        internal static void OnFrame(GameItemElement currentItem, GameItem lastItem)
+        internal static void OnFrame(GameItemElement currentItem, GameItem lastItem, int currentRemove)
         {
             if (!IsTriggerHeld())
             {
@@ -30,7 +30,7 @@ namespace ProbablyMouseTweaks.Features
             if (!_started)
                 StartHold(currentItem);
 
-            Apply(currentItem, lastItem);
+            Apply(currentItem, lastItem, currentRemove);
         }
 
         // 按键按下时调用（挂在 ItemMouseDragHandler.OnEventPress 上）：抵消原版在按下时做的翻转。
@@ -99,7 +99,7 @@ namespace ProbablyMouseTweaks.Features
             _interacted = false;
         }
 
-        // 清理本轮状态（拖拽级的 `_dragChanged` 由 TriggerKeyHooks 在左键按下 / 松开时清理）。
+        // 清理本轮状态（本次拖拽的目标集合在 EndDrag 后清理）。
         private static void EndHold()
         {
             _started = false;
@@ -111,41 +111,21 @@ namespace ProbablyMouseTweaks.Features
         }
 
         // 对 item 施加一次交互；目标取自光标下的 lastItem。
-        private static void Apply(GameItem item, GameItem target)
+        private static void Apply(GameItemElement item, GameItem target, int currentRemove)
         {
             if (target == null)
                 return;
 
+            TriggerKeyHooks.RecordDragTarget(target);
             bool applied = InteractionLayer.TryApply(item, target, out bool interacted);
             if (interacted)
                 _interacted = true;
-            // 顺序不能反：RefreshInnate 会把"真层开/假层关"写一遍，必须由 RefreshFakeReal 最后复位显隐。
-            if (applied)
-                RefreshInnate(item);          // 执行过有效 target 才重建 innate 水层
-            RefreshFakeReal(item);            // 每帧重算虚拟贴图（本帧最后一次写 image.enabled）
+            if (applied && !item.IsDestroyed())
+                item.HandleInnateModSprite();
 
-            if (applied)
-                TriggerKeyHooks.MarkDragChanged();
-        }
-
-        // 重算物品的虚拟贴图显示状态。
-        private static void RefreshFakeReal(GameItem item)
-        {
-            GameItemElement element = item as GameItemElement;
-            if (element == null || element.IsDestroyed())
-                return;
-
-            element.UpdateFakeReal(item.MaxNumRemove());
-        }
-
-        // 重建 innate 贴图层（水贴图的颜色 / 水量层等）。
-        private static void RefreshInnate(GameItem item)
-        {
-            GameItemElement element = item as GameItemElement;
-            if (element == null || element.IsDestroyed())
-                return;
-
-            element.HandleInnateModSprite();
+            // 原版起拖和滚轮选定的数量；交互可能消耗一部分堆叠。
+            if (!item.IsDestroyed())
+                item.UpdateFakeReal(System.Math.Min(currentRemove, item.unitCount));
         }
 
         // 复刻 ItemMouseDragHandler.FlipHeldItem() 的翻转分支（private）。

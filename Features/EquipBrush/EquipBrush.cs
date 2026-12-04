@@ -34,6 +34,9 @@ namespace ProbablyMouseTweaks.Features
                 return;
             }
 
+            if (_started && (lastItem == null || ItemStateTracker.IsFlagged(lastItem)))
+                return;
+
             GameItem tool = handler.GetEquippedItem();
             if (tool == null)
                 return;
@@ -49,7 +52,7 @@ namespace ProbablyMouseTweaks.Features
                 return;
 
             // UI 门禁：光标下最上层不是目标时挡（防 lastItem 冻结导致的误施加）。
-            if (ShouldBlock(target))
+            if (ItemStateTracker.IsFlagged(target) || ShouldBlock(target))
                 return;
 
             InteractionLayer.TryApply(tool, target, out _);
@@ -60,11 +63,11 @@ namespace ProbablyMouseTweaks.Features
         // 没装备工具、按的不是左键（如右键 = 取消装备）、或工具在黑名单里时放行，交回游戏。
         internal static bool SuppressNativePress(ItemSelectHandler handler)
         {
-            GameItem tool = handler.GetEquippedItem();
-            if (tool == null)
+            if (!Input.GetMouseButtonDown(0))
                 return true;
 
-            if (!Input.GetMouseButtonDown(0))
+            GameItem tool = handler.GetEquippedItem();
+            if (tool == null)
                 return true;
 
             return IsBlacklisted(tool);

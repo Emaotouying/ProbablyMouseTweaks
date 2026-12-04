@@ -7,16 +7,18 @@ namespace ProbablyMouseTweaks.Features
     //   没执行 → 执行我们的交互（InteractionLayer.TryApply）；
     //   执行了 → 采用原版的结果（包含"放进生效"的互斥）。
     // 被其它 mod 拦断时（runOriginal = false）全程让位，不做任何事。
-    // 例外：拖拽中触发键已有效交互过（DragChanged）→ 拦截原版这一步 target（防重复）。
+    // 例外：拖拽中已对松手目标使用过触发键→ 拦截原版这一步 target（防重复）。
     internal static class DropApply
     {
         private static bool _active;        // 本次松手是否在跟踪中（EndDrag 执行期间）
         private static GameItem _source;    // 拖拽物
         private static GameItem _target;    // 光标下的目标
-        private static long[] _before;      // 松手流程开始时的拖拽物指纹
+        private static ItemSnapshot _before;      // 松手流程开始时的拖拽物状态快照
+        private static int _sourceCount;
+        private static bool _skipTarget;
         private static bool _nativeCalled;  // 原版有没有对本次 (source, target) 执行过有效 target
 
-        // 松手流程开始（挂在 EndDrag 的 Prefix）：记录拖拽物 / 目标 / 指纹。
+        // 松手流程开始（挂在 EndDrag 的 Prefix）：记录拖拽物 / 目标 / 状态快照。
         // source / target 由 Harmony 从 handler 的私有字段注入（currentItem / lastItem）。
         // runOriginal 为 false 表示原方法已被其它补丁拦断 —— 不跟踪（让位）。
         internal static void EnterDrop(bool runOriginal, GameItem source, GameItem target)
@@ -25,11 +27,7 @@ namespace ProbablyMouseTweaks.Features
                 return;
 
             if (!Input.GetMouseButtonUp(0))
-            {
-                // 非左键松手的结束（界面重置等）→ 本轮拖拽作废，清掉交互记录。
-                TriggerKeyHooks.ClearDragChanged();
                 return;
-            }
 
             if (source == null || target == null || source == target)
                 return;
@@ -37,7 +35,9 @@ namespace ProbablyMouseTweaks.Features
             _active = true;
             _source = source;
             _target = target;
-            _before = ItemStateTracker.Fingerprints(source);
+            _sourceCount = source.unitCount;
+            _skipTarget = TriggerKeyHooks.WasDragTarget(target);
+            _before = _skipTarget ? null : ItemSnapshot.Capture(source);
             _nativeCalled = false;
         }
 
@@ -65,28 +65,17 @@ namespace ProbablyMouseTweaks.Features
                 return;
 
             _active = false;
-
-            if (!runOriginal)
-                return;
-
-            // 本轮拖拽中用触发键交互过 → 松手不再重复作用。
-            if (TriggerKeyHooks.DragChanged)
-                return;
-
-            // 原版已经执行过有效 target → 采用原版的结果。
-            if (_nativeCalled)
-                return;
-
-            // 拖拽物状态已经变了（原版或其它 mod 做了事）→ 采用既成结果。
-            if (ItemStateTracker.IsChanged(_before, ItemStateTracker.Fingerprints(_source)))
-                return;
+            using (var before = _before)
+            {
+                _before = null;
+                if (!runOriginal || _skipTarget || _nativeCalled || _source.unitCount < _sourceCount || before.HasChanged(_source))
+                    return;
+            }
 
             InteractionLayer.TryApply(_source, _target, out _);
         }
 
-        // 松手流程中、且本轮拖拽用触发键交互过（DragChanged）时，拦截原版这一步 target（防重复）。
-        // 返回 true 表示应拦截；其余情况一律放行。
-        internal static bool SuppressTarget() =>
-            _active && TriggerKeyHooks.DragChanged;
+        internal static bool SuppressTarget(GameItem source, GameItem target) =>
+            _active && _skipTarget && source == _source && target == _target;
     }
 }
