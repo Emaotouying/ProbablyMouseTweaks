@@ -30,6 +30,7 @@ namespace ProbablyMouseTweaks.Features
     {
         private struct Timing
         {
+            internal DropPhases.Times Phases;
             internal long Start;
             internal long AfterEnter;
             internal long CollectionTicks;
@@ -53,6 +54,7 @@ namespace ProbablyMouseTweaks.Features
             __state.CollectionTicks = MachineItemProvider.CollectionTicks;
             __state.Collections = MachineItemProvider.Collections;
             __state.SlotChecks = MachineItemProvider.SlotChecks;
+            __state.Phases = DropPhases.Total;
             __state.Start = Stopwatch.GetTimestamp();
             DropApplyHooks.Enter(__runOriginal, ___currentItem, ___lastItem);
             __state.AfterEnter = Stopwatch.GetTimestamp();
@@ -81,7 +83,7 @@ namespace ProbablyMouseTweaks.Features
                 $"{phase} " +
                 $"松手收尾={(end - beforeExit) * ms:F1}ms " +
                 $"其中机器收集={(MachineItemProvider.CollectionTicks - __state.CollectionTicks) * ms:F1}ms " +
-                $"收集次数={MachineItemProvider.Collections - __state.Collections} 槽位校验={MachineItemProvider.SlotChecks - __state.SlotChecks}");
+                $"收集次数={MachineItemProvider.Collections - __state.Collections} 槽位校验={MachineItemProvider.SlotChecks - __state.SlotChecks} " + DropPhases.Total.Since(__state.Phases, ms));
         }
     }
 

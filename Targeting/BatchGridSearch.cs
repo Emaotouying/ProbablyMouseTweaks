@@ -24,7 +24,7 @@ namespace ProbablyMouseTweaks.Targeting
 
         internal static void CheckCompatibility()
         {
-            StockSearch = StockChildren = true;
+            StockSearch = StockChildren = DropWindowOrder.StockAdopt = true;
             foreach (var method in Harmony.GetAllPatchedMethods())
             {
                 var type = method.DeclaringType;
@@ -32,6 +32,8 @@ namespace ProbablyMouseTweaks.Targeting
                 if (!patches.Prefixes.Concat(patches.Postfixes).Concat(patches.Transpilers).Concat(patches.Finalizers)
                     .Any(p => p.PatchMethod.Module.Assembly != typeof(BatchGridSearch).Assembly)) continue;
                 string name = method.Name;
+                if (type == typeof(UIFamilyLayer) && (name == "Adopt" || name == "BringWindowsToFront"))
+                    DropWindowOrder.StockAdopt = false;
                 if (type == typeof(GraphUtils) && name == "FindChildrenType" ||
                     patches.Transpilers.Any(p => p.PatchMethod.Module.Assembly != typeof(BatchGridSearch).Assembly) &&
                         (type == typeof(GameItemElement) && name == "ValidateSelectLocked" ||

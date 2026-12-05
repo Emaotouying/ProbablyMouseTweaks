@@ -40,7 +40,53 @@ def run(game, mod):
         path = here / "bin/Release/netstandard2.1/Probe.dll"
         assembly = api("mono_domain_assembly_open", ptr, ptr, string)(domain, os.fsencode(path))
         image = api("mono_assembly_get_image", ptr, ptr)(assembly)
-        probe = api("mono_class_from_name", ptr, ptr, string, string)(image, b"", b"Probe")
+        get_class = api("mono_class_from_name", ptr, ptr, string, string)
+        fixture = get_class(image, b"", b"WindowOrderProbe")
+        vtable = api("mono_class_vtable", ptr, ptr, ptr)(domain, fixture)
+        field = api("mono_class_get_field_from_name", ptr, ptr, string)
+        read_static = api("mono_field_static_get_value", None, ptr, ptr, ptr)
+        read_field = api("mono_field_get_value", None, ptr, ptr, ptr)
+        core = api("mono_domain_assembly_open", ptr, ptr, string)(domain, os.fsencode(managed / "UnityEngine.CoreModule.dll"))
+        core_image = api("mono_assembly_get_image", ptr, ptr)(core)
+        id_field = field(get_class(core_image, b"UnityEngine", b"Object"), b"m_CachedPtr")
+        root_field, other_field, count_field = [field(fixture, key) for key in (b"Root", b"OtherRoot", b"ChildCount")]
+
+        def object_id(node):
+            value = ctypes.c_ssize_t()
+            read_field(node, id_field, ctypes.byref(value))
+            return value.value
+
+        @ctypes.CFUNCTYPE(ptr, ptr)
+        def parent(node):
+            value = ptr()
+            read_static(vtable, root_field if object_id(node) > 0 else other_field, ctypes.byref(value))
+            return value.value
+
+        @ctypes.CFUNCTYPE(integer, ptr)
+        def sibling(node):
+            return object_id(node) - 1
+
+        @ctypes.CFUNCTYPE(integer, ptr)
+        def child_count(node):
+            value = integer()
+            read_static(vtable, count_field, ctypes.byref(value))
+            return value.value
+
+        writes = field(fixture, b"SiblingWrites")
+        write_static = api("mono_field_static_set_value", None, ptr, ptr, ptr)
+
+        @ctypes.CFUNCTYPE(None, ptr)
+        def move_last(node):
+            value = integer()
+            read_static(vtable, writes, ctypes.byref(value))
+            value.value += 1
+            write_static(vtable, writes, ctypes.byref(value))
+
+        add_call = api("mono_add_internal_call", None, string, ptr)
+        for method, callback in [(b"GetParent", parent), (b"GetSiblingIndex", sibling), (b"get_childCount", child_count),
+                                 (b"SetAsLastSibling", move_last)]:
+            add_call(b"UnityEngine.Transform::" + method, ctypes.cast(callback, ptr))
+        probe = get_class(image, b"", b"Probe")
         method = api("mono_class_get_method_from_name", ptr, ptr, string, integer)(probe, b"Run", 0)
         error = ptr()
         result = api("mono_runtime_invoke", ptr, ptr, ptr, ptr, ctypes.POINTER(ptr))(

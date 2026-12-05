@@ -10,6 +10,7 @@ namespace ProbablyMouseTweaks.Features
     {
         private struct Timing
         {
+            internal DropPhases.Times Phases;
             internal int Count;
             internal long Start, Prepared;
         }
@@ -23,6 +24,7 @@ namespace ProbablyMouseTweaks.Features
             __state = default;
             if (__instance.IsGroupDragging)
             {
+                __state.Phases = DropPhases.Total;
                 __state.Count = ___selectedItems.Count;
                 __state.Start = Stopwatch.GetTimestamp();
             }
@@ -39,7 +41,7 @@ namespace ProbablyMouseTweaks.Features
             if (end - __state.Start < Stopwatch.Frequency / 20) return;
             double ms = 1000d / Stopwatch.Frequency;
             UnityEngine.Debug.Log($"[ProbablyMouseTweaks][SlowGroup] 数量={__state.Count} 准备={(__state.Prepared - __state.Start) * ms:F1}ms " +
-                $"两次补丁之间={(released - __state.Prepared) * ms:F1}ms 批量交互收尾={(end - released) * ms:F1}ms");
+                $"两次补丁之间={(released - __state.Prepared) * ms:F1}ms 批量交互收尾={(end - released) * ms:F1}ms " + DropPhases.Total.Since(__state.Phases, ms));
         }
     }
 }

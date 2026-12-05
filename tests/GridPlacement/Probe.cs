@@ -162,6 +162,7 @@ public static class Probe
         foreach (string hook in new[] { "BatchGridSearch", "ItemInventoryWalk" })
             harmony.CreateClassProcessor(mod.GetType("ProbablyMouseTweaks.Targeting." + hook, true)).Patch();
         AccessTools.Method(type, "WarmCompatibility").Invoke(null, null);
+        string windowOrders = WindowOrderProbe.Run(mod, harmony);
         string transfersAfter = GroupTransfers.Measure(out var actualTransfers);
         if (!referenceTransfers.SequenceEqual(actualTransfers)) throw new Exception("Batch transfer callback or placement mismatch");
         var windowHook = mod.GetType("ProbablyMouseTweaks.Targeting.GridWindowHook", true);
@@ -344,7 +345,7 @@ public static class Probe
         AccessTools.Method(indexType, "EndLoad").Invoke(null, null);
         if (grid.GetIncompleteItemInventorySlot(items[0]).index != items.Count - 1)
             throw new Exception("Patched inventory view was bypassed");
-        return $"PASS 20000 comparisons; 152 slot queries: {slotsBefore:F3} -> {slotsAfter:F3} ms; " +
+        return $"PASS 20000 comparisons; {windowOrders}; 152 slot queries: {slotsBefore:F3} -> {slotsAfter:F3} ms; " +
             $"152 full validations: {validBefore:F3} -> {validAfter:F3} ms; " +
             $"152 group placements: {groupBefore:F3} -> {groupAfter:F3} ms; reopened slot (14,28)\n" +
             string.Join("\n", report) + $"\n152 sequential searches (empty / 152 occupied): " +
