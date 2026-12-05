@@ -27,7 +27,7 @@ namespace ProbablyMouseTweaks.Targeting
         internal static void ResetCompatibility()
         {
             _stockGeometry = null;
-            ContainerSprites.Stock = TransferParents.Stock = false;
+            GridParentLookup.StockCallbacks = ContainerSprites.Stock = TransferParents.Stock = false;
             DropWindowLookup.StockLookup = ContainerModifiers.StockModifiers = false;
             BatchGridSearch.StockSearch = BatchGridSearch.StockChildren = DropWindowOrder.StockAdopt = false;
         }
@@ -65,6 +65,14 @@ namespace ProbablyMouseTweaks.Targeting
                 !code[marker + 1].opcode.Name.StartsWith("stloc", StringComparison.Ordinal)))
                 return code;
 
+            if (__originalMethod.Name == nameof(GameInventory.TryInventorySlot))
+            {
+                code = code.MethodReplacer(AccessTools.DeclaredMethod(typeof(GridShape), "FullyIntersects"),
+                        AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(FitsMask)))
+                    .MethodReplacer(AccessTools.DeclaredMethod(typeof(GridShape), "FullyIntersectsRect"),
+                        AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(FitsRect))).ToList();
+            }
+
             for (int i = 2; i < code.Count; i++)
             {
                 if (code[i].operand is MethodInfo all && all.DeclaringType == typeof(Enumerable) &&
@@ -87,8 +95,26 @@ namespace ProbablyMouseTweaks.Targeting
             return code;
         }
 
+        private static bool FitsMask(GridShape query, GridShape mask, Func<byte, byte, bool> condition)
+        {
+            if (BatchGridSearch.StockSearch && query is GridShapeBuilder cell && cell.GetType() == typeof(GridShapeBuilder) &&
+                cell.width == 1 && cell.height == 1 && mask is GridShapeBuilder grid &&
+                grid.GetType() == typeof(GridShapeBuilder) && grid.orientation == 0 && !grid.flipped)
+                return condition(cell.GetLocal(0, 0), grid.GetLocal(cell.minX - grid.minX, cell.minY - grid.minY));
+            return query.FullyIntersects(mask, condition);
+        }
+
+        private static bool FitsRect(GridShape query, int width, int height, Func<byte, byte, bool> condition)
+        {
+            if (BatchGridSearch.StockSearch && query is GridShapeBuilder cell && cell.GetType() == typeof(GridShapeBuilder) &&
+                cell.width == 1 && cell.height == 1)
+                return condition(cell.GetLocal(0, 0), (byte)(cell.minX >= 0 && cell.minX < width &&
+                    cell.minY >= 0 && cell.minY < height ? 0 : 1));
+            return query.FullyIntersectsRect(width, height, condition);
+        }
+
         internal static bool IsClear(IEnumerable<GameItem> source, Func<GameItem, bool> allowed, SlotMarker slot)
-            => CheckBounds(source, allowed, slot.itemGridShape);
+            => CheckBounds(source, allowed, slot.itemGridShape, slot);
 
         private static bool IsGroupClear(IEnumerable<GameItem> source, Func<GameItem, bool> allowed,
             GridShape shape, List<GameItem> ignored)
@@ -97,10 +123,10 @@ namespace ProbablyMouseTweaks.Targeting
             foreach (var item in ignored)
                 if (item != null && item.GetType() != typeof(GameItemElement))
                     return source.All(allowed);
-            return CheckBounds(source, allowed, shape);
+            return CheckBounds(source, allowed, shape, null);
         }
 
-        private static bool CheckBounds(IEnumerable<GameItem> source, Func<GameItem, bool> allowed, GridShape query)
+        private static bool CheckBounds(IEnumerable<GameItem> source, Func<GameItem, bool> allowed, GridShape query, SlotMarker slot)
         {
             if (GridInventoryIndex.Loading || !(source is List<GameItem> items) || items.Count < 16 ||
                 query?.GetType() != typeof(GridShapeBuilder) ||
@@ -110,23 +136,30 @@ namespace ProbablyMouseTweaks.Targeting
             var shape = (GridShapeBuilder)query;
             if (shape.outside != 0)
                 return items.All(allowed);
-            int left = shape.minX, right = shape.maxX, top = shape.minY, bottom = shape.maxY;
+            int left = shape.minX, top = shape.minY;
             var blockers = GridInventoryIndex.GetBlockers(items);
             int cell = GridInventoryIndex.Cell(left, top);
             int hint = blockers[cell] - 1;
-            // 只在纯原版形状构成的前缀内提前确认碰撞。自定义形状可能有回调。
-            if ((uint)hint < (uint)items.Count &&
-                items[hint]?.modifiedShape is GridShapeBuilder blocker &&
-                blocker.GetType() == typeof(GridShapeBuilder) &&
-                blocker.minX <= right && blocker.minY <= bottom &&
-                blocker.maxX >= left && blocker.maxY >= top)
+            if ((uint)hint < (uint)items.Count && items[hint]?.modifiedShape is GridShapeBuilder blocker &&
+                blocker.GetType() == typeof(GridShapeBuilder))
             {
-                int index = 0;
-                while (index < hint && items[index]?.modifiedShape?.GetType() == typeof(GridShapeBuilder))
-                    index++;
-                if (index == hint && !allowed(items[hint]))
-                    return false;
+                bool sameCell = slot != null && items[hint] != slot.item && shape.width == 1 && shape.height == 1 &&
+                    blocker.width == 1 && blocker.height == 1 && left == blocker.minX && top == blocker.minY;
+                if (sameCell || blocker.minX <= shape.maxX && blocker.minY <= shape.maxY &&
+                    blocker.maxX >= left && blocker.maxY >= top)
+                {
+                    // Earlier custom shapes must observe the original evaluation order.
+                    for (int i = 0; i < hint; i++)
+                        if (items[i]?.modifiedShape?.GetType() != typeof(GridShapeBuilder)) return items.All(allowed);
+                    if (sameCell)
+                    {
+                        byte value = shape.GetLocal(0, 0);
+                        if (value != 0 && value == blocker.GetLocal(0, 0)) return false;
+                    }
+                    else if (!allowed(items[hint])) return false;
+                }
             }
+            int right = shape.maxX, bottom = shape.maxY;
             int position = 0;
             foreach (GameItem resident in items)
             {

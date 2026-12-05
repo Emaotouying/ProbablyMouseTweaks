@@ -28,10 +28,42 @@ internal static class GroupTransfers
         }
         AccessTools.Method(mod.GetType("ProbablyMouseTweaks.Targeting.GridPlacementSearch"), "WarmCompatibility").Invoke(null,null);
         var report = Measure(out var outcomes);
+        CheckChangingCallbacks();
         using (var hash = System.Security.Cryptography.SHA256.Create())
         {
             byte[] trace = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", outcomes));
-            return "PASS " + report + "; trace = " + BitConverter.ToString(hash.ComputeHash(trace)).Replace("-", "");
+            return "PASS " + report + "; callback checks = " + outcomes.Last().Split('/')[1] + "; trace = " + BitConverter.ToString(hash.ComputeHash(trace)).Replace("-", "");
+        }
+    }
+
+    internal static void CheckChangingCallbacks()
+    {
+        var fixedGrid = Grid(30, new List<GameItem>());
+        var scroll = (GameGridScrollableInventory)FormatterServices.GetUninitializedObject(typeof(GameGridScrollableInventory));
+        AccessTools.Property(typeof(GameGridScrollableInventory), "width").SetValue(scroll,16);
+        AccessTools.Property(typeof(GameGridScrollableInventory), "height").SetValue(scroll,30);
+        foreach (GameInventory grid in new GameInventory[] { fixedGrid, scroll })
+        {
+            var trace = new List<string>();
+            var item = Item(null,0);
+            item.mayInventoryAddItemFunc = (i,g) => { trace.Add("item"); return true; };
+            Func<GameItem,GameInventory,bool> replacement = (i,g) => { trace.Add("replacement"); return false; };
+            grid.mayInventoryAddItemFunc = (i,g) => {
+                trace.Add("outer");
+                grid.mayInventoryAddItemFunc = replacement;
+                if (grid.MayHaveValidInventorySlot(item)) throw new Exception("Stale callback in nested query");
+                return true;
+            };
+            grid.mayInventoryAddItemFunc += (i,g) => { trace.Add("tail"); return false; };
+            if (!grid.MayHaveValidInventorySlot(item) || grid.MayHaveValidInventorySlot(item) ||
+                string.Join(",",trace) != "item,outer,item,replacement,tail,item,replacement")
+                throw new Exception("Changed multicast order or result");
+            var failure = new InvalidOperationException();
+            grid.mayInventoryAddItemFunc = (i,g) => throw failure;
+            grid.mayInventoryAddItemFunc += (i,g) => throw new Exception("Called after failure");
+            try { grid.MayHaveValidInventorySlot(item); }
+            catch (InvalidOperationException thrown) when (ReferenceEquals(thrown,failure)) { continue; }
+            throw new Exception("Did not propagate callback exception");
         }
     }
 

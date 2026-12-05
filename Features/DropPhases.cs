@@ -29,7 +29,11 @@ namespace ProbablyMouseTweaks.Features
 
         [ThreadStatic] internal static bool Active;
         private static void Prefix(out bool __state) { __state = Active; Active = true; }
-        private static void Finalizer(bool __state) => Active = __state;
+        private static void Finalizer(bool __state)
+        {
+            Active = __state;
+            if (!Active) GridParentLookup.EndDrop();
+        }
 
         private static IEnumerable<MethodBase> TargetMethods()
         {

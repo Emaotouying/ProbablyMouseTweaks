@@ -24,7 +24,7 @@ namespace ProbablyMouseTweaks.Targeting
 
         internal static void CheckCompatibility()
         {
-            ContainerSprites.Stock = TransferParents.Stock = true;
+            GridParentLookup.StockCallbacks = ContainerSprites.Stock = TransferParents.Stock = true;
             StockSearch = StockChildren = DropWindowOrder.StockAdopt = true;
             DropWindowLookup.StockLookup = ContainerModifiers.StockModifiers = true;
             foreach (var method in Harmony.GetAllPatchedMethods())
@@ -53,6 +53,7 @@ namespace ProbablyMouseTweaks.Targeting
                     type == typeof(GameItem) && (name == "get_parents" || name == "get_parentInventory" ||
                         name == "FindParentWithIdentifier" || name == "GetParentWithIdentifier"))
                     TransferParents.Stock = false;
+                if (type == typeof(InvokeFuncExtensions) && name == "InvokeAllReduce") GridParentLookup.StockCallbacks = false;
                 if (type == typeof(UIFamilyLayer) && (name == "Adopt" || name == "BringWindowsToFront"))
                     DropWindowOrder.StockAdopt = false;
                 if (type == typeof(GraphUtils) && name == "FindChildrenType" ||
@@ -206,9 +207,54 @@ namespace ProbablyMouseTweaks.Targeting
             return GraphUtils.FindParentEquals(grid, target);
         }
 
+        internal static bool StockCallbacks;
+
+        private struct Callbacks
+        {
+            internal Func<GameItem, GameInventory, bool> Source;
+            internal Delegate[] List;
+        }
+
+        [ThreadStatic] private static Callbacks itemCallbacks;
+        [ThreadStatic] private static Callbacks gridCallbacks;
+
+        internal static void EndDrop() { itemCallbacks = default; gridCallbacks = default; }
+
+        private static bool InvokeCallbacks(Func<GameItem, GameInventory, bool> source, GameItem item,
+            GameInventory inventory, Func<bool, bool, bool> reduce, ref Callbacks cache)
+        {
+            if (!Features.DropPhases.Active || !StockCallbacks)
+                return source.InvokeAllReduce(item, inventory, reduce);
+            if (!ReferenceEquals(cache.Source, source))
+            {
+                cache.List = source.GetInvocationList();
+                cache.Source = source;
+            }
+            // A callback may re-enter this method with another delegate.
+            var list = cache.List;
+            bool result = ((Func<GameItem, GameInventory, bool>)list[0])(item, inventory);
+            for (int i = 1; i < list.Length; i++)
+                result = reduce(result, ((Func<GameItem, GameInventory, bool>)list[i])(item, inventory));
+            return result;
+        }
+
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-            => instructions.MethodReplacer(AccessTools.DeclaredMethod(typeof(GraphUtils), nameof(GraphUtils.FindParentEquals)),
-                AccessTools.DeclaredMethod(typeof(GridParentLookup), nameof(ContainsParent)));
+        {
+            var parent = AccessTools.DeclaredMethod(typeof(GraphUtils), nameof(GraphUtils.FindParentEquals));
+            var getter = AccessTools.PropertyGetter(typeof(GameInventoryFunc), "mayInventoryAddItemFunc");
+            string cache = nameof(itemCallbacks);
+            foreach (var instruction in instructions.MethodReplacer(parent, AccessTools.DeclaredMethod(typeof(GridParentLookup), nameof(ContainsParent))))
+            {
+                if (instruction.Calls(getter)) cache = nameof(gridCallbacks);
+                if (instruction.operand is MethodInfo m && m.DeclaringType == typeof(InvokeFuncExtensions) &&
+                    m.Name == "InvokeAllReduce" && m.GetParameters()[0].ParameterType == typeof(Func<GameItem, GameInventory, bool>))
+                {
+                    yield return CodeInstruction.LoadField(typeof(GridParentLookup), cache, true).MoveLabelsFrom(instruction);
+                    instruction.operand = AccessTools.DeclaredMethod(typeof(GridParentLookup), nameof(InvokeCallbacks));
+                }
+                yield return instruction;
+            }
+        }
     }
 
     [HarmonyPatch]

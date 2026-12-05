@@ -311,6 +311,26 @@ public static class Probe
         var check = (Func<IEnumerable<GameItem>, Func<GameItem, bool>, SlotMarker, bool>)
             AccessTools.DeclaredMethod(type, "IsClear").CreateDelegate(
                 typeof(Func<IEnumerable<GameItem>, Func<GameItem, bool>, SlotMarker, bool>));
+        var fitsMask = (Func<GridShape,GridShape,Func<byte,byte,bool>,bool>)AccessTools.Method(type,"FitsMask")
+            .CreateDelegate(typeof(Func<GridShape,GridShape,Func<byte,byte,bool>,bool>));
+        var fitsRect = (Func<GridShape,int,int,Func<byte,byte,bool>,bool>)AccessTools.Method(type,"FitsRect")
+            .CreateDelegate(typeof(Func<GridShape,int,int,Func<byte,byte,bool>,bool>));
+        var mask = new GridShapeBuilder().SetData(new byte[]{1,0,2,1,0,1},3);
+        mask.outside = 2;
+        Func<byte,byte,bool> condition = (q,m) => q != 1 || m == 0;
+        foreach (var q in new[]{new GridShapeBuilder(1,1),new GridShapeBuilder(2,1)})
+        for (int orientation=0; orientation<4; orientation++)
+        for (int flags=0; flags<4; flags++)
+        for (int x=-2; x<4; x++)
+        for (int y=-2; y<4; y++)
+        for (byte value=0; value<3; value++)
+        {
+            q.SetDataFill(value).SetTransform(x,y,(flags&1)!=0,orientation);
+            mask.SetTransform(-1,1,(flags&2)!=0,(x+2)%4);
+            if (fitsRect(q,3,2,condition) != ((GridShape)q).FullyIntersectsRect(3,2,condition) ||
+                fitsMask(q,mask,condition) != ((GridShape)q).FullyIntersects(mask,condition))
+                throw new Exception("Cell mask or rectangular bounds changed");
+        }
         var random = new Random(23);
         var slot = new SlotMarker();
         int take = 1;
