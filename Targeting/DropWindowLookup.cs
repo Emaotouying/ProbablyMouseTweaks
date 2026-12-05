@@ -79,4 +79,58 @@ namespace ProbablyMouseTweaks.Targeting
             => instructions.MethodReplacer(AccessTools.PropertyGetter(typeof(GameInventory), nameof(GameInventory.childItems)),
                 AccessTools.DeclaredMethod(typeof(ContainerModifiers), nameof(ChildrenWithPossibleModifiers)));
     }
+
+    [HarmonyPatch(typeof(GameItemElement), "ValidateSelectLocked")]
+    internal static class ContainerSprites
+    {
+        internal static bool Stock;
+        private static readonly List<ItemSpriteModifier> NoModifiers = (List<ItemSpriteModifier>)
+            AccessTools.Field(typeof(GameItemElement), "noSpriteModifiers").GetValue(null);
+
+        private static List<GameItem> SpriteChildren(GameInventory inventory)
+        {
+            var children = inventory.childItems;
+            if (!Stock || !GridInventoryIndex.IsStandardGrid(inventory.GetType()) ||
+                inventory.parentItemSpriteModifierForItemFunc != null || NoModifiers.Count != 0) return children;
+
+            int skip = 0;
+            while (skip < children.Count && children[skip]?.GetType() == typeof(GameItemElement) &&
+                children[skip].parentItemSpriteModifierForItemFunc == null) skip++;
+            // A callback can install another modifier on any later child.
+            if (skip > 0) children.RemoveRange(0, skip);
+            return children;
+        }
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            => instructions.MethodReplacer(AccessTools.PropertyGetter(typeof(GameInventory), nameof(GameInventory.childItems)),
+                AccessTools.DeclaredMethod(typeof(ContainerSprites), nameof(SpriteChildren)));
+    }
+
+    [HarmonyPatch(typeof(GameItem), nameof(GameItem.GetParentWithIdentifier))]
+    internal static class TransferParents
+    {
+        internal static bool Stock;
+
+        private static GameInventory Find(GraphNodeStorage node, string identifier)
+        {
+            while (Stock && node != null)
+            {
+                GraphNodeStorage parent;
+                if (GridInventoryIndex.IsStandardGrid(node.GetType()))
+                    parent = ((GameInventory)node).parent;
+                else if (node.GetType() == typeof(GameItemElement))
+                    parent = ((GameItem)node).parentInventory;
+                else break;
+                if (parent == null) return null;
+                if (node is GameInventory here && here.identifier == identifier) return here;
+                if (parent is GameInventory next && next.identifier == identifier) return next;
+                node = parent;
+            }
+            return GameItem.FindParentWithIdentifier(node, identifier);
+        }
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            => instructions.MethodReplacer(AccessTools.DeclaredMethod(typeof(GameItem), nameof(GameItem.FindParentWithIdentifier)),
+                AccessTools.DeclaredMethod(typeof(TransferParents), nameof(Find)));
+    }
 }

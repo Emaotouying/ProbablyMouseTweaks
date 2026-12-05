@@ -52,6 +52,12 @@ public static class Probe
         catch (Exception e) { return e.ToString(); }
     }
 
+    public static string RunTransfers()
+    {
+        try { return GroupTransfers.ComparePackage(); }
+        catch (Exception e) { return e.ToString(); }
+    }
+
     private static string Compare()
     {
         var grid = (GameGridInventory)FormatterServices.GetUninitializedObject(typeof(GameGridInventory));

@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 
-def run(game, mod):
+def run(game, mod, transfers_only):
     here = Path(__file__).resolve().parent
     subprocess.run(["dotnet", "build", str(here / "Probe.csproj"), "-c", "Release",
                     f"-p:GameDir={game}"], check=True)
@@ -86,8 +86,22 @@ def run(game, mod):
         for method, callback in [(b"GetParent", parent), (b"GetSiblingIndex", sibling), (b"get_childCount", child_count),
                                  (b"SetAsLastSibling", move_last)]:
             add_call(b"UnityEngine.Transform::" + method, ctypes.cast(callback, ptr))
+        page_active = False
+
+        @ctypes.CFUNCTYPE(integer, ptr)
+        def get_active(_page):
+            return int(page_active)
+
+        @ctypes.CFUNCTYPE(None, ptr, integer)
+        def set_active(_page, value):
+            nonlocal page_active
+            page_active = bool(value)
+            move_last(_page)
+
+        for method, callback in [(b"get_activeSelf", get_active), (b"SetActive", set_active)]:
+            add_call(b"UnityEngine.GameObject::" + method, ctypes.cast(callback, ptr))
         probe = get_class(image, b"", b"Probe")
-        method = api("mono_class_get_method_from_name", ptr, ptr, string, integer)(probe, b"Run", 0)
+        method = api("mono_class_get_method_from_name", ptr, ptr, string, integer)(probe, b"RunTransfers" if transfers_only else b"Run", 0)
         error = ptr()
         result = api("mono_runtime_invoke", ptr, ptr, ptr, ptr, ctypes.POINTER(ptr))(
             method, None, None, ctypes.byref(error))
@@ -103,5 +117,6 @@ if __name__ == "__main__":
     parser.add_argument("--game", type=Path, default=Path("E:/SteamLibrary/steamapps/common/Probably Stolen"))
     parser.add_argument("--mod", type=Path, default=Path(__file__).resolve().parents[2] /
                         "bin/Release/ProbablyMouseTweaks.dll")
+    parser.add_argument("--transfers-only", action="store_true", help="Compare inventory transfers across released DLLs")
     args = parser.parse_args()
-    raise SystemExit(run(args.game, args.mod))
+    raise SystemExit(run(args.game, args.mod, args.transfers_only))

@@ -24,6 +24,7 @@ namespace ProbablyMouseTweaks.Targeting
 
         internal static void CheckCompatibility()
         {
+            ContainerSprites.Stock = TransferParents.Stock = true;
             StockSearch = StockChildren = DropWindowOrder.StockAdopt = true;
             DropWindowLookup.StockLookup = ContainerModifiers.StockModifiers = true;
             foreach (var method in Harmony.GetAllPatchedMethods())
@@ -44,6 +45,14 @@ namespace ProbablyMouseTweaks.Targeting
                     type == typeof(GameItem) && name == "ComputeModifiedShapeState" &&
                         patches.Transpilers.Any(p => p.PatchMethod.Module.Assembly != typeof(BatchGridSearch).Assembly))
                     ContainerModifiers.StockModifiers = false;
+                if ((type == typeof(GameItemFunc) || type == typeof(GameInventoryFunc)) && name == "get_parentItemSpriteModifierForItemFunc" ||
+                    GridInventoryIndex.IsStandardGrid(type) && name == "get_childItems" ||
+                    type == typeof(GameItemElement) && (name == "SortedByPriority" || name == "ValidateSelectLocked"))
+                    ContainerSprites.Stock = false;
+                if (type == typeof(GameInventory) && (name == "get_parents" || name == "get_parent") ||
+                    type == typeof(GameItem) && (name == "get_parents" || name == "get_parentInventory" ||
+                        name == "FindParentWithIdentifier" || name == "GetParentWithIdentifier"))
+                    TransferParents.Stock = false;
                 if (type == typeof(UIFamilyLayer) && (name == "Adopt" || name == "BringWindowsToFront"))
                     DropWindowOrder.StockAdopt = false;
                 if (type == typeof(GraphUtils) && name == "FindChildrenType" ||
@@ -54,7 +63,9 @@ namespace ProbablyMouseTweaks.Targeting
                         name == "get_contentWindow" || name == "get_examineWindow"))
                     StockChildren = false;
                 if (GridInventoryIndex.IsStandardGrid(type) && (name == "TryInventorySlot" || name == "MayHaveValidInventorySlot" || name.StartsWith("get_")) ||
-                    GridInventoryIndex.IsStandardGrid(type?.DeclaringType) && name.Contains("TryInventorySlot") ||
+                    GridInventoryIndex.IsStandardGrid(type?.DeclaringType) && (name.Contains("TryInventorySlot") || name.Contains("TryFindOneValidInventorySlot")) ||
+                    GridInventoryIndex.IsStandardGrid(type) && name == "TryFindOneValidInventorySlot" &&
+                    patches.Transpilers.Any(p => p.PatchMethod.Module.Assembly != typeof(BatchGridSearch).Assembly) ||
                     type == typeof(GameInventory) && (name == "TryInventorySlot" || name == "IsInsertLocked" || name.StartsWith("get_")) ||
                     type == typeof(GameInventoryFunc) && name.StartsWith("get_") || type == typeof(GameItemFunc) && name.StartsWith("get_") ||
                     type == typeof(GraphUtils) && (name == "FindParentEquals" || name == "FindParentType") ||
@@ -66,6 +77,31 @@ namespace ProbablyMouseTweaks.Targeting
                     type == typeof(GameItem) && (method.Name.StartsWith("get_") || method.Name == "IsTag"))
                     StockSearch = false;
             }
+        }
+
+        private static void SortForSearch(List<GameItem> items, Comparison<GameItem> comparison)
+        {
+            if (StockSearch && items.Count >= 16)
+            {
+                int prevX = 0, prevY = 0;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var shape = items[i]?.modifiedShape;
+                    if (shape?.GetType() != typeof(GridShapeBuilder)) break;
+                    int y = shape.minY, x = shape.minX;
+                    // Equal keys may be reordered by the stock unstable sort.
+                    if (i > 0 && (y < prevY || y == prevY && x <= prevX)) break;
+                    if (i == items.Count - 1)
+                    {
+                        // List.Sort invalidates existing enumerators even if order is unchanged.
+                        items.Sort(0, 0, null);
+                        return;
+                    }
+                    prevX = x;
+                    prevY = y;
+                }
+            }
+            items.Sort(comparison);
         }
 
         private static bool HasStandardParents(GraphNodeStorage node)
@@ -125,7 +161,9 @@ namespace ProbablyMouseTweaks.Targeting
 
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
         {
-            var code = instructions.ToList();
+            var code = instructions.MethodReplacer(
+                AccessTools.DeclaredMethod(typeof(List<GameItem>), "Sort", new[] { typeof(Comparison<GameItem>) }),
+                AccessTools.DeclaredMethod(typeof(BatchGridSearch), nameof(SortForSearch))).ToList();
             var set = AccessTools.DeclaredMethod(typeof(GridShapeBuilder), "SetTransform",
                 new[] { typeof(int), typeof(int), typeof(bool), typeof(int) });
             int start = code.FindIndex(i => i.Calls(set)) - 5;
@@ -145,6 +183,32 @@ namespace ProbablyMouseTweaks.Targeting
             code.InsertRange(initX + 1, check);
             return code;
         }
+    }
+
+    [HarmonyPatch]
+    internal static class GridParentLookup
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.DeclaredMethod(typeof(GameGridInventory), "MayHaveValidInventorySlot");
+            yield return AccessTools.DeclaredMethod(typeof(GameGridScrollableInventory), "MayHaveValidInventorySlot");
+        }
+
+        private static bool ContainsParent(GraphNodeStorage grid, GraphNodeStorage target)
+        {
+            if (BatchGridSearch.StockSearch && GridInventoryIndex.IsStandardGrid(grid.GetType()))
+            {
+                var parent = ((GameInventory)grid).parent;
+                if (parent == null) return false;
+                if (parent == target && parent != grid) return true;
+                if (parent.GetType() == typeof(PixelWindow) && ((PixelWindow)parent).parentItems?.Count == 0) return false;
+            }
+            return GraphUtils.FindParentEquals(grid, target);
+        }
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            => instructions.MethodReplacer(AccessTools.DeclaredMethod(typeof(GraphUtils), nameof(GraphUtils.FindParentEquals)),
+                AccessTools.DeclaredMethod(typeof(GridParentLookup), nameof(ContainsParent)));
     }
 
     [HarmonyPatch]

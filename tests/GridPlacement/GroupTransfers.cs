@@ -7,6 +7,34 @@ using HarmonyLib;
 
 internal static class GroupTransfers
 {
+    internal static string ComparePackage()
+    {
+        UISettings.current = (UISettings)FormatterServices.GetUninitializedObject(typeof(UISettings));
+        UISettings.current.gridSize = 16;
+        var mod = System.Reflection.Assembly.LoadFrom(Environment.GetEnvironmentVariable("PMT_GRID_DLL"));
+        var harmony = new Harmony("pmt.transfer.benchmark");
+        InstallRendererSubstitutes(harmony);
+        foreach (string hook in new[] { "GridPlacementSearch", "GridSlotLookupHook", "GridWindowHook", "GridMembershipHook",
+            "BatchGridSearch", "ItemInventoryWalk", "ContainerModifiers", "ContainerSprites", "TransferParents", "GridParentLookup" })
+        {
+            var type = mod.GetType("ProbablyMouseTweaks.Targeting." + hook);
+            if (type != null) harmony.CreateClassProcessor(type).Patch();
+        }
+        var work = mod.GetType("ProbablyMouseTweaks.Features.DropWork");
+        if (work != null)
+        {
+            harmony.CreateClassProcessor(work).Patch();
+            AccessTools.Field(mod.GetType("ProbablyMouseTweaks.Features.DropPhases"), "Active").SetValue(null, true);
+        }
+        AccessTools.Method(mod.GetType("ProbablyMouseTweaks.Targeting.GridPlacementSearch"), "WarmCompatibility").Invoke(null,null);
+        var report = Measure(out var outcomes);
+        using (var hash = System.Security.Cryptography.SHA256.Create())
+        {
+            byte[] trace = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", outcomes));
+            return "PASS " + report + "; trace = " + BitConverter.ToString(hash.ComputeHash(trace)).Replace("-", "");
+        }
+    }
+
     private static bool SkipDrawing() => false;
 
     private static bool RefreshResidents(List<GameItem> ___items)

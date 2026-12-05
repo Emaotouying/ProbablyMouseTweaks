@@ -40,23 +40,56 @@ public static class WindowOrderProbe
             AccessTools.Method(typeof(ItemMultiSelectHandler), "EndGroupDrag") })
         {
             var il = (List<CodeInstruction>)instructions.Invoke(null, new object[] { entry, int.MaxValue, null });
-            foreach (string part in new[] { "Placement", "Transfer", "FindWindows", "FocusWindows", "Cleanup" })
+            foreach (string part in new[] { "Placement", "Transfer", "FindWindows", "FocusWindows", entry.Name == "EndDrag" ? "Highlights" : "Ghosts", entry.Name == "EndDrag" ? "Hover" : "Selection" })
                 if (!il.Any(i => i.Calls(AccessTools.Method(phases, part))))
                     throw new Exception("Missing drop timing: " + entry.Name + "/" + part);
         }
+        var work = mod.GetType("ProbablyMouseTweaks.Features.DropWork", true);
+        harmony.CreateClassProcessor(work).Patch();
+        var active = AccessTools.Field(phases, "Active");
+        var totals = AccessTools.Field(phases, "Total");
+        var grid = (GameGridInventory)FormatterServices.GetUninitializedObject(typeof(GameGridInventory));
+        long ExpelTime() => (long)AccessTools.Field(totals.FieldType, "Expel").GetValue(totals.GetValue(null));
+        var before = ExpelTime();
+        grid.Expel(null);
+        if (ExpelTime() != before) throw new Exception("Timed outside drop");
+        active.SetValue(null, true);
+        grid.Expel(null);
+        if (ExpelTime() <= before) throw new Exception("Missing grid transfer timing");
+        var tick = (Func<long>)AccessTools.Method(work,"Start").CreateDelegate(typeof(Func<long>));
+        var endOuter = (Action<long>)AccessTools.Method(work,"UncheckedAccept").CreateDelegate(typeof(Action<long>));
+        long Accounted() => (long)AccessTools.Property(totals.FieldType,"Work").GetValue(totals.GetValue(null));
+        long beforeWork = Accounted();
+        long earliest = System.Diagnostics.Stopwatch.GetTimestamp();
+        long outerStart = tick();
+        for (int i = 0; i < 1000; i++) grid.Expel(null);
+        endOuter(outerStart);
+        if (Accounted() - beforeWork > System.Diagnostics.Stopwatch.GetTimestamp() - earliest ||
+            ExpelTime() <= before || Accounted() - beforeWork <= 0)
+            throw new Exception("Nested transfer time counted twice");
+        var tabs = mod.GetType("ProbablyMouseTweaks.Features.DropTabPages", true);
+        harmony.CreateClassProcessor(tabs).Patch();
+        var setPage = (Action<GameObject, bool>)AccessTools.Method(tabs, "SetPageActive").CreateDelegate(typeof(Action<GameObject,bool>));
+        var page = (GameObject)FormatterServices.GetUninitializedObject(typeof(GameObject));
+        SiblingWrites = 0;
+        foreach (bool state in new[] {false, true, true, false, false}) setPage(page, state);
+        if (page.activeSelf || SiblingWrites != 2) throw new Exception("Tab activation changed");
+        active.SetValue(null, false);
+        setPage(page, false);
+        if (SiblingWrites != 3) throw new Exception("Changed non-drop tab refresh");
         var during = AccessTools.Field(type, "DuringDropFocus");
         var stock = AccessTools.Field(type, "StockAdopt");
-        var choose = (Func<List<PixelWindow>,PixelWindow,RectTransform,List<PixelWindow>>)
-            AccessTools.Method(type, "WindowsToMove").CreateDelegate(typeof(Func<List<PixelWindow>,PixelWindow,RectTransform,List<PixelWindow>>));
+        var firstMove = (Func<List<PixelWindow>,PixelWindow,RectTransform,int>)
+            AccessTools.Method(type, "FirstMove").CreateDelegate(typeof(Func<List<PixelWindow>,PixelWindow,RectTransform,int>));
         Root = Rect(100);
         OtherRoot = Rect(101);
         ChildCount = 5;
         var children = Enumerable.Range(1, ChildCount).Select(id => Window(id, true)).ToList();
         var focused = children[2];
-        if (!ReferenceEquals(choose(children, focused, Root), children)) throw new Exception("Optimized outside drop");
+        if (firstMove(children, focused, Root) != 0) throw new Exception("Optimized outside drop");
         during.SetValue(null, true);
         stock.SetValue(null, true);
-        int cases = 0, hits = 0;
+        int cases = 0, hits = 0, partial = 0;
         var visible = new List<PixelWindow>();
         void Move(List<PixelWindow> order, PixelWindow w) { order.Remove(w); order.Add(w); }
         void Check()
@@ -67,11 +100,12 @@ public static class WindowOrderProbe
                 foreach (var w in visible) if (w != focus && w.canMove) Move(expected, w);
                 Move(expected, focus);
                 var actual = new List<PixelWindow>(children);
-                var chosen = choose(visible, focus, Root);
+                var chosen = visible.Skip(firstMove(visible, focus, Root)).ToList();
                 foreach (var w in chosen) if (w != focus && w.canMove) Move(actual, w);
                 Move(actual, focus);
                 if (!actual.SequenceEqual(expected)) throw new Exception("Sibling order differs");
                 if (visible.Any(w => w != focus) && chosen.Count == 0) hits++;
+                if (chosen.Any(w => w != focus) && visible.Take(visible.Count-chosen.Count).Any(w => w != focus)) partial++;
                 cases++;
             }
             foreach (var w in children)
@@ -81,13 +115,13 @@ public static class WindowOrderProbe
             }
         }
         Check();
-        if (hits == 0) throw new Exception("Window fast path never selected");
+        if (hits == 0 || partial == 0) throw new Exception("Window fast path never selected");
         visible.Add(Window(-1,true));
-        if (choose(visible, focused, Root) != visible) throw new Exception("Would skip window reparenting");
+        if (firstMove(visible, focused, Root) != 0) throw new Exception("Would skip window reparenting");
         visible.Clear(); visible.Add(Window(-2,false)); visible.Add(children[4]);
-        if (choose(visible, focused, Root).Count != 0) throw new Exception("Fixed window blocked matching suffix");
+        if (firstMove(visible, focused, Root) != visible.Count) throw new Exception("Fixed window blocked matching suffix");
         stock.SetValue(null, false);
-        if (choose(visible, focused, Root) != visible) throw new Exception("External Adopt patch bypassed");
+        if (firstMove(visible, focused, Root) != 0) throw new Exception("External Adopt patch bypassed");
         stock.SetValue(null, true);
         // Execute the game's patched entry point as well as the order comparison.
         var canvas = (Canvas)FormatterServices.GetUninitializedObject(typeof(Canvas));
@@ -108,10 +142,14 @@ public static class WindowOrderProbe
         SiblingWrites = 0;
         UIFamilyLayer.BringWindowsToFront(windows[12]);
         if (baseline != 25 || SiblingWrites != 1) throw new Exception($"Unexpected hierarchy writes {baseline}/{SiblingWrites}");
+        windows.Reverse(23, 2);
+        SiblingWrites = 0;
+        UIFamilyLayer.BringWindowsToFront(windows[12]);
+        if (SiblingWrites != 2) throw new Exception($"Partial reorder writes {SiblingWrites}");
         during.SetValue(null, false);
         WindowsHandler.current = null;
         AccessTools.Field(typeof(UIFamilyLayer), "floatingCanvas").SetValue(null, null);
         AccessTools.Field(typeof(UIFamilyLayer), "floatingRoot").SetValue(null, null);
-        return $"{cases} window orders, {hits} redundant passes skipped, 25 -> 1 hierarchy writes";
+        return $"{cases} window orders, {hits} fully skipped, {partial} partial skips, ordered 25 -> 1, tail inversion 25 -> 2 hierarchy writes";
     }
 }

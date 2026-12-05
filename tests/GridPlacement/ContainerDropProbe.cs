@@ -117,6 +117,112 @@ internal static class ContainerDropProbe
                 new object[] { site,int.MaxValue,null })).Any(i => i.Calls(AccessTools.Method(lookupType,"ContainsInventory")))))
             throw new Exception("Missing inventory lookup at drop site");
         AccessTools.Method(mod.GetType("ProbablyMouseTweaks.Targeting.GridPlacementSearch",true),"WarmCompatibility").Invoke(null,null);
+        var sprites = mod.GetType("ProbablyMouseTweaks.Targeting.ContainerSprites", true);
+        var parents = mod.GetType("ProbablyMouseTweaks.Targeting.TransferParents", true);
+        harmony.CreateClassProcessor(sprites).Patch();
+        harmony.CreateClassProcessor(parents).Patch();
+        var spriteChildren = (Func<GameInventory,List<GameItem>>)AccessTools.Method(sprites,"SpriteChildren")
+            .CreateDelegate(typeof(Func<GameInventory,List<GameItem>>));
+        var validate = AccessTools.Method(typeof(GameItemElement),"ValidateSelectLocked");
+        if (!((List<CodeInstruction>)read.Invoke(null,new object[]{validate,int.MaxValue,null}))
+            .Any(i => i.Calls(AccessTools.Method(sprites,"SpriteChildren"))))
+            throw new Exception("Missing sprite iterator at ValidateSelectLocked");
+        // The headless drawing substitute intercepts ValidateSelectLocked, so exercise both compatibility modes.
+        AccessTools.Field(sprites,"Stock").SetValue(null,false);
+        if (spriteChildren(grid).Count != contents.Count) throw new Exception("Sprite compatibility fallback");
+        AccessTools.Field(sprites,"Stock").SetValue(null,true);
+        if (spriteChildren(grid).Count != 0 || contents.Count != 254) throw new Exception("Plain sprite pass");
+        contents[249].parentItemSpriteModifierForItemFunc = (a,b,c,d,e,f) => {
+            contents[250].parentItemSpriteModifierForItemFunc = (i,j,k,l,m,n) => {trace.Add("next");return null;};
+            trace.Add("first");return null;
+        };
+        trace.Clear();
+        foreach (var child in spriteChildren(grid))
+            child.parentItemSpriteModifierForItemFunc?.Invoke(child,grid,null,null,null,owner);
+        if (string.Join(",",trace) != "first,next") throw new Exception("Sprite callback order");
+        grid.parentItemSpriteModifierForItemFunc = contents[249].parentItemSpriteModifierForItemFunc;
+        if (spriteChildren(grid).Count != 254) throw new Exception("Inventory sprite callback lost");
+        grid.parentItemSpriteModifierForItemFunc = contents[249].parentItemSpriteModifierForItemFunc =
+            contents[250].parentItemSpriteModifierForItemFunc = null;
+        var defaults = (List<ItemSpriteModifier>)AccessTools.Field(typeof(GameItemElement),"noSpriteModifiers").GetValue(null);
+        defaults.Add(default);
+        if (spriteChildren(grid).Count != 254) throw new Exception("Shared sprite list ignored");
+        defaults.Clear();
+
+        var parentType = mod.GetType("ProbablyMouseTweaks.Targeting.GridParentLookup",true);
+        harmony.CreateClassProcessor(parentType).Patch();
+        var contains = (Func<GraphNodeStorage,GraphNodeStorage,bool>)AccessTools.Method(parentType,"ContainsParent")
+            .CreateDelegate(typeof(Func<GraphNodeStorage,GraphNodeStorage,bool>));
+        var prop = AccessTools.Property(typeof(GameInventory),"parent");
+        var top = Window(null);
+        AccessTools.Property(typeof(PixelWindow),"parentItems").SetValue(top,new List<GameItem>());
+        foreach (GraphNodeStorage parent in new GraphNodeStorage[]{null,top,contents[0]})
+        {
+            prop.SetValue(grid,parent);
+            foreach (var needle in new GraphNodeStorage[]{owner,top,contents[0]})
+                if (contains(grid,needle) != GraphUtils.FindParentEquals(grid,needle))
+                    throw new Exception("Changed insertion parent check");
+        }
+        prop.SetValue(grid,null);
+        owner.parentInventory = grid;
+        grid.identifier = "inner";
+        var outer = Blank<GameGridInventory>();
+        outer.identifier = "outer";
+        if (owner.GetParentWithIdentifier("inner") != null) throw new Exception("Parentless root matched itself");
+        prop.SetValue(grid,outer);
+        foreach (var id in new[]{"inner","outer","missing",null})
+            if (owner.GetParentWithIdentifier(id) != GameItem.FindParentWithIdentifier(grid,id))
+                throw new Exception("Parent lookup changed: "+id);
+        // Multi-parent windows retain stock traversal order.
+        var branch = Window(null);
+        var secondary = Item(0);
+        secondary.parentInventory = outer;
+        AccessTools.Property(typeof(PixelWindow),"parentItems").SetValue(branch,new List<GameItem>{Item(0),secondary});
+        prop.SetValue(grid,branch);
+        if (!contains(grid,secondary)) throw new Exception("Missed custom ancestry");
+        if (owner.GetParentWithIdentifier("outer") != outer) throw new Exception("Lost second parent");
+        // Time the same stock entry with and without the standard single-parent shortcut.
+        var middle = Item(0);
+        middle.parentInventory = outer;
+        prop.SetValue(grid,middle);
+        Action parentsPass = () => {
+            for (int i=0; i<1024; i++)
+                if (owner.GetParentWithIdentifier("outer") != outer) throw new Exception("Lost outer root");
+        };
+        var stockParents = AccessTools.Field(parents,"Stock");
+        stockParents.SetValue(null,false);
+        var beforeParents = Measure(parentsPass);
+        stockParents.SetValue(null,true);
+        var afterParents = Measure(parentsPass);
+        prop.SetValue(grid,null);
+        owner.parentInventory = null;
+        var sortType = mod.GetType("ProbablyMouseTweaks.Targeting.BatchGridSearch",true);
+        var sort = (Action<List<GameItem>,Comparison<GameItem>>)AccessTools.Method(sortType,"SortForSearch")
+            .CreateDelegate(typeof(Action<List<GameItem>,Comparison<GameItem>>));
+        int comparisons = 0;
+        int CompareCells(GameItem a, GameItem b)
+        {
+            comparisons++;
+            int y = a.modifiedShape.minY.CompareTo(b.modifiedShape.minY);
+            return y != 0 ? y : a.modifiedShape.minX.CompareTo(b.modifiedShape.minX);
+        }
+        void CheckSort(List<GameItem> input, bool expectShortcut)
+        {
+            var expected = input.ToList();
+            expected.Sort(CompareCells);
+            var enumerator = input.GetEnumerator();
+            enumerator.MoveNext();
+            comparisons = 0;
+            sort(input,CompareCells);
+            if (!input.SequenceEqual(expected) || (comparisons == 0) != expectShortcut)
+                throw new Exception("Stock sort tie order or shortcut differs");
+            try { enumerator.MoveNext(); }
+            catch (InvalidOperationException) { return; }
+            throw new Exception("Sort no longer invalidates enumerators");
+        }
+        CheckSort(contents.ToList(),true);
+        CheckSort(contents.AsEnumerable().Reverse().ToList(),false);
+        CheckSort(contents.Select(i=>(GameItem)Item(0)).ToList(),false);
         var afterShape = Measure(Shape);
         var afterFind = Measure(() => Lookup(pred));
         if (LateModifiers() != beforeLate || beforeLate != "enable:249,run:250" || contents.Count != 254)
@@ -159,6 +265,6 @@ internal static class ContainerDropProbe
         external.Unpatch(slotGetter,HarmonyPatchType.All,external.Id);
         warm.Invoke(null,null);
         string Pair((double median,double p95) v) => $"{v.median:F3}/{v.p95:F3}";
-        return $"window lookup median/P95 {Pair(beforeFind)} -> {Pair(afterFind)} ms; container shape {Pair(beforeShape)} -> {Pair(afterShape)} ms";
+        return $"1024 parent lookups median/P95 {Pair(beforeParents)} -> {Pair(afterParents)} ms; window lookup median/P95 {Pair(beforeFind)} -> {Pair(afterFind)} ms; container shape {Pair(beforeShape)} -> {Pair(afterShape)} ms";
     }
 }
