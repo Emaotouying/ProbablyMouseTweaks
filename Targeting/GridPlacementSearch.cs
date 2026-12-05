@@ -67,10 +67,24 @@ namespace ProbablyMouseTweaks.Targeting
 
             if (__originalMethod.Name == nameof(GameInventory.TryInventorySlot))
             {
-                code = code.MethodReplacer(AccessTools.DeclaredMethod(typeof(GridShape), "FullyIntersects"),
-                        AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(FitsMask)))
-                    .MethodReplacer(AccessTools.DeclaredMethod(typeof(GridShape), "FullyIntersectsRect"),
-                        AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(FitsRect))).ToList();
+                bool fixedGrid = __originalMethod.DeclaringType == typeof(GameGridInventory);
+                var bounds = fixedGrid ? AccessTools.DeclaredMethod(typeof(GridShape), "FullyIntersects")
+                                       : AccessTools.DeclaredMethod(typeof(GridShape), "FullyIntersectsRect");
+                int at = code.FindIndex(i => i.Calls(bounds));
+                if (at >= 0)
+                {
+                    var call = code[at];
+                    call.opcode = OpCodes.Call;
+                    call.operand = fixedGrid ? AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(FitsMask))
+                                             : AccessTools.DeclaredMethod(typeof(GridPlacementSearch), nameof(FitsRect));
+                    code.InsertRange(at + 1, new[] {
+                        new CodeInstruction(OpCodes.Ldarg_0),
+                        fixedGrid ? CodeInstruction.LoadField(typeof(GameGridInventory), "items")
+                                  : CodeInstruction.LoadField(typeof(GameGridScrollableInventory), "items"),
+                        CodeInstruction.LoadLocal(code[marker + 1].LocalIndex()),
+                        CodeInstruction.Call(typeof(GridPlacementSearch), nameof(MayFitCell))
+                    });
+                }
             }
 
             for (int i = 2; i < code.Count; i++)
@@ -93,6 +107,30 @@ namespace ProbablyMouseTweaks.Targeting
                 }
             }
             return code;
+        }
+
+        // A confirmed blocker can use the game's existing rejection branch before the All delegate is built.
+        private static bool MayFitCell(bool fits, List<GameItem> items, SlotMarker slot)
+        {
+            if (!fits || items.Count < 16 || !BatchGridSearch.StockSearch || !StockGeometry || GridInventoryIndex.Loading ||
+                !(slot.itemGridShape is GridShapeBuilder cell) || cell.GetType() != typeof(GridShapeBuilder) ||
+                cell.width != 1 || cell.height != 1 || cell.outside != 0) return fits;
+
+            int hint = GridInventoryIndex.GetBlockers(items)[GridInventoryIndex.Cell(cell.minX, cell.minY)] - 1;
+            if ((uint)hint >= (uint)items.Count) return true;
+            var resident = items[hint];
+            if (resident == slot.item || !(resident?.modifiedShape is GridShapeBuilder other) ||
+                other.GetType() != typeof(GridShapeBuilder) || other.minX != cell.minX || other.minY != cell.minY ||
+                other.width != 1 || other.height != 1) return true;
+            byte value = cell.GetLocal(0, 0);
+            return value == 0 || value != other.GetLocal(0, 0) || !StandardPrefix(items, hint);
+        }
+
+        private static bool StandardPrefix(List<GameItem> items, int end)
+        {
+            for (int i = 0; i < end; i++)
+                if (items[i]?.modifiedShape?.GetType() != typeof(GridShapeBuilder)) return false;
+            return true;
         }
 
         private static bool FitsMask(GridShape query, GridShape mask, Func<byte, byte, bool> condition)
@@ -149,8 +187,7 @@ namespace ProbablyMouseTweaks.Targeting
                     blocker.maxX >= left && blocker.maxY >= top)
                 {
                     // Earlier custom shapes must observe the original evaluation order.
-                    for (int i = 0; i < hint; i++)
-                        if (items[i]?.modifiedShape?.GetType() != typeof(GridShapeBuilder)) return items.All(allowed);
+                    if (!StandardPrefix(items, hint)) return items.All(allowed);
                     if (sameCell)
                     {
                         byte value = shape.GetLocal(0, 0);

@@ -29,6 +29,7 @@ internal static class GroupTransfers
         AccessTools.Method(mod.GetType("ProbablyMouseTweaks.Targeting.GridPlacementSearch"), "WarmCompatibility").Invoke(null,null);
         var report = Measure(out var outcomes);
         CheckChangingCallbacks();
+        CheckReplacedShape();
         using (var hash = System.Security.Cryptography.SHA256.Create())
         {
             byte[] trace = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", outcomes));
@@ -64,6 +65,44 @@ internal static class GroupTransfers
             try { grid.MayHaveValidInventorySlot(item); }
             catch (InvalidOperationException thrown) when (ReferenceEquals(thrown,failure)) { continue; }
             throw new Exception("Did not propagate callback exception");
+        }
+    }
+
+    private sealed class MoveBlockerOnRead : GridShapeBuilder, GridShape
+    {
+        internal GridShapeBuilder Blocker;
+        internal int Reads;
+        byte GridShape.GetLocal(int x, int y)
+        {
+            Reads++;
+            Blocker.SetPosition(15,10);
+            return 0;
+        }
+    }
+
+    private static void CheckReplacedShape()
+    {
+        var scroll = (GameGridScrollableInventory)FormatterServices.GetUninitializedObject(typeof(GameGridScrollableInventory));
+        AccessTools.Property(typeof(GameGridScrollableInventory), "width").SetValue(scroll,16);
+        AccessTools.Property(typeof(GameGridScrollableInventory), "height").SetValue(scroll,30);
+        var fixedItems = new List<GameItem>();
+        var scrollItems = new List<GameItem>();
+        AccessTools.Field(typeof(GameGridScrollableInventory),"items").SetValue(scroll,scrollItems);
+        foreach (var (grid,residents) in new[] { ((GameInventory)Grid(30,fixedItems),fixedItems), (scroll,scrollItems) })
+        {
+            residents.AddRange(Enumerable.Range(0,32).Select(i => Item(grid,i)));
+            var incoming = Item(null,6);
+            SlotMarker ProbeSlot() => grid.TryInventorySlot(incoming,1,incoming.modifiedShape);
+            if (ProbeSlot().numTransfer != 0) throw new Exception("Expected an occupied cell");
+            var replacement = new MoveBlockerOnRead { Blocker = (GridShapeBuilder)residents[6].modifiedShape };
+            replacement.SetDataFill(1,1,0).SetPosition(6,0);
+            grid.mayInventoryAddItemFunc = (item, inv) => {
+                residents[0].modifiedShape = replacement;
+                return true;
+            };
+            var slot = ProbeSlot();
+            if (replacement.Reads != 1 || slot.numTransfer != 1)
+                throw new Exception($"Stale blocker after callback: shape reads={replacement.Reads}, accepted={slot.numTransfer}");
         }
     }
 
