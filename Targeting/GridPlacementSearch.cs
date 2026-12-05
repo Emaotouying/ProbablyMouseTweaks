@@ -27,6 +27,7 @@ namespace ProbablyMouseTweaks.Targeting
         internal static void ResetCompatibility()
         {
             _stockGeometry = null;
+            DropWindowLookup.StockLookup = ContainerModifiers.StockModifiers = false;
             BatchGridSearch.StockSearch = BatchGridSearch.StockChildren = DropWindowOrder.StockAdopt = false;
         }
 

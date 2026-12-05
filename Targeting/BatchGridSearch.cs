@@ -25,6 +25,7 @@ namespace ProbablyMouseTweaks.Targeting
         internal static void CheckCompatibility()
         {
             StockSearch = StockChildren = DropWindowOrder.StockAdopt = true;
+            DropWindowLookup.StockLookup = ContainerModifiers.StockModifiers = true;
             foreach (var method in Harmony.GetAllPatchedMethods())
             {
                 var type = method.DeclaringType;
@@ -32,6 +33,17 @@ namespace ProbablyMouseTweaks.Targeting
                 if (!patches.Prefixes.Concat(patches.Postfixes).Concat(patches.Transpilers).Concat(patches.Finalizers)
                     .Any(p => p.PatchMethod.Module.Assembly != typeof(BatchGridSearch).Assembly)) continue;
                 string name = method.Name;
+                if (GridInventoryIndex.IsStandardGrid(type) && name == "get_children" ||
+                    type == typeof(GraphUtils) && name == "FindChildEqualsIgnoreType")
+                    DropWindowLookup.StockLookup = false;
+                if (GridInventoryIndex.IsStandardGrid(type) && (name == "GetIncompleteItemInventorySlot" || name == "get_childItems") ||
+                    type == typeof(GameItem) && (name == "GetParentShapeModifier" || name == "GetParentStateModifier" ||
+                        name == "get_modifiedShape" || name == "get_state") ||
+                    (type == typeof(GameItemFunc) || type == typeof(GameInventoryFunc)) && name.StartsWith("get_parentItem") ||
+                    type == typeof(SlotMarker) && name == ".ctor" ||
+                    type == typeof(GameItem) && name == "ComputeModifiedShapeState" &&
+                        patches.Transpilers.Any(p => p.PatchMethod.Module.Assembly != typeof(BatchGridSearch).Assembly))
+                    ContainerModifiers.StockModifiers = false;
                 if (type == typeof(UIFamilyLayer) && (name == "Adopt" || name == "BringWindowsToFront"))
                     DropWindowOrder.StockAdopt = false;
                 if (type == typeof(GraphUtils) && name == "FindChildrenType" ||
