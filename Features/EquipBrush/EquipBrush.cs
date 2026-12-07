@@ -7,6 +7,10 @@ namespace ProbablyMouseTweaks.Features
     // 装备工具路线：装备工具时按住左键，对光标下的目标逐个施加交互。
     internal static class EquipBrush
     {
+        private static readonly System.Action<ItemSelectHandler, GameItem> ShowEquipCursor =
+            (System.Action<ItemSelectHandler, GameItem>)HarmonyLib.AccessTools.DeclaredMethod(typeof(ItemSelectHandler), "ShowEquipCursor")
+                .CreateDelegate(typeof(System.Action<ItemSelectHandler, GameItem>));
+
         private static bool _started;   // 本轮左键按住是否已开始
 
         // 不走工具刷的工具（人工维护）：identifier 或 tag 命中任意一项即跳过，交回原版处理。
@@ -55,7 +59,14 @@ namespace ProbablyMouseTweaks.Features
             if (ItemStateTracker.IsFlagged(target) || ShouldBlock(target))
                 return;
 
-            InteractionLayer.TryApply(tool, target, out _);
+            ApplyTool(handler, tool, target);
+        }
+
+        private static void ApplyTool(ItemSelectHandler handler, GameItem tool, GameItem target)
+        {
+            if (InteractionLayer.TryApply(tool, target, out _) && handler.GetEquippedItem() == tool &&
+                tool.IsTag(WaterHelper.LIQUID_CONTAINER_DROPPER_TAG))
+                ShowEquipCursor(handler, tool);
         }
 
         // 左键按下时调用（挂在 ItemSelectHandler.OnEventPress 的 Prefix）：

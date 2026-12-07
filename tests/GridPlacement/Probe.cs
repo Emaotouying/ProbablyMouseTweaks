@@ -372,7 +372,8 @@ public static class Probe
         AccessTools.Method(indexType, "EndLoad").Invoke(null, null);
         if (grid.GetIncompleteItemInventorySlot(items[0]).index != items.Count - 1)
             throw new Exception("Patched inventory view was bypassed");
-        return $"PASS 20000 comparisons; {windowOrders}; {containers}; 152 slot queries: {slotsBefore:F3} -> {slotsAfter:F3} ms; " +
+        ToolUseProbe.Run(mod);
+        return $"PASS dropper cursor and dismantling; 20000 comparisons; {windowOrders}; {containers}; 152 slot queries: {slotsBefore:F3} -> {slotsAfter:F3} ms; " +
             $"152 full validations: {validBefore:F3} -> {validAfter:F3} ms; " +
             $"152 group placements: {groupBefore:F3} -> {groupAfter:F3} ms; reopened slot (14,28)\n" +
             string.Join("\n", report) + $"\n152 sequential searches (empty / 152 occupied): " +

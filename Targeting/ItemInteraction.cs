@@ -82,6 +82,8 @@ namespace ProbablyMouseTweaks.Targeting
         // 一对物品能否交互。判据与游戏原生拖放一致（物品层面那套）。
         private static bool CanApply(GameItem source, GameItem target) =>
             source != null && target != null &&
+            !(source is GameItemElement from && from.IsDestroyed()) &&
+            !(target is GameItemElement to && to.IsDestroyed()) &&
             source.MayTarget(target) && source.CanTarget(target);
     }
 }
