@@ -52,6 +52,20 @@ public static class Probe
         catch (Exception e) { return e.ToString(); }
     }
 
+    public static string RunStartup()
+    {
+        try
+        {
+            var mod = Assembly.LoadFrom(Environment.GetEnvironmentVariable("PMT_GRID_DLL"));
+            var harmony = new Harmony("probably_mouse_tweaks");
+            harmony.PatchAll(mod);
+            AccessTools.Method(mod.GetType("ProbablyMouseTweaks.Targeting.GridPlacementSearch", true),
+                "WarmCompatibility").Invoke(null, null);
+            return "PASS complete patch install, targets=" + harmony.GetPatchedMethods().Count();
+        }
+        catch (Exception e) { return e.ToString(); }
+    }
+
     public static string RunTransfers()
     {
         try { return GroupTransfers.ComparePackage(); }

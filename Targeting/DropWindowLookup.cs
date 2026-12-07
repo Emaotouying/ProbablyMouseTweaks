@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 
 namespace ProbablyMouseTweaks.Targeting
@@ -9,12 +11,32 @@ namespace ProbablyMouseTweaks.Targeting
     {
         internal static bool StockLookup;
 
-        private static IEnumerable<MethodBase> TargetMethods()
+        private static readonly MethodInfo InventoryLookup = AccessTools.DeclaredMethod(typeof(GraphUtils),
+            nameof(GraphUtils.FindChildEqualsIgnoreType)).MakeGenericMethod(typeof(GameItem));
+        private static readonly HashSet<MethodBase> Sites = FindSites();
+
+        private static bool Prepare() => Sites.Count != 0;
+        private static IEnumerable<MethodBase> TargetMethods() => Sites;
+
+        private static HashSet<MethodBase> FindSites()
         {
-            // The three FindAll predicates in the supported game assembly (0.46D).
-            yield return AccessTools.DeclaredMethod(typeof(ItemMouseDragHandler), "<EndDrag>b__54_2");
-            yield return AccessTools.Method("ItemMouseDragHandler+<>c__DisplayClass54_0:<EndDrag>b__0");
-            yield return AccessTools.Method("ItemMultiSelectHandler+<>c__DisplayClass63_0:<EndGroupDrag>b__0");
+            var sites = new HashSet<MethodBase>();
+            foreach (var drop in new[] { AccessTools.DeclaredMethod(typeof(ItemMouseDragHandler), "EndDrag"),
+                                         AccessTools.DeclaredMethod(typeof(ItemMultiSelectHandler), "EndGroupDrag") })
+            {
+                foreach (var instruction in PatchProcessor.ReadMethodBody(drop))
+                {
+                    if (instruction.Key != OpCodes.Ldftn || !(instruction.Value is MethodInfo predicate) ||
+                        predicate.ReturnType != typeof(bool) ||
+                        (predicate.DeclaringType != drop.DeclaringType && predicate.DeclaringType.DeclaringType != drop.DeclaringType))
+                        continue;
+                    var args = predicate.GetParameters();
+                    if (args.Length == 1 && args[0].ParameterType == typeof(PixelWindow) &&
+                        PatchProcessor.ReadMethodBody(predicate).Any(i => i.Key == OpCodes.Call && InventoryLookup.Equals(i.Value)))
+                        sites.Add(predicate);
+                }
+            }
+            return sites;
         }
 
         private static bool ContainsInventory(GraphNodeStorage window, GraphNodeStorage target)
@@ -43,8 +65,7 @@ namespace ProbablyMouseTweaks.Targeting
         }
 
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-            => instructions.MethodReplacer(AccessTools.DeclaredMethod(typeof(GraphUtils), "FindChildEqualsIgnoreType")
-                .MakeGenericMethod(typeof(GameItem)), AccessTools.DeclaredMethod(typeof(DropWindowLookup), nameof(ContainsInventory)));
+            => instructions.MethodReplacer(InventoryLookup, AccessTools.DeclaredMethod(typeof(DropWindowLookup), nameof(ContainsInventory)));
     }
 
     [HarmonyPatch(typeof(GameItem), nameof(GameItem.ComputeModifiedShapeState))]
