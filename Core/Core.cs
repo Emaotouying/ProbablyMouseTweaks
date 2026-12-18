@@ -11,18 +11,20 @@ namespace ProbablyMouseTweaks.Core
         public void Init(ModManifest manifest)
         {
             _log = new ModLog(manifest);
+            UI.KeyBindPanel.Initialize(manifest.ID);
             ModSettings.Initialize(manifest.ID);
             _log.Log("[INIT] 初始化完成");
         }
 
         public void OnEnable()
         {
+            UnityEngine.Localization.Settings.LocalizationSettings.SelectedLocaleChanged += UI.KeyBindPanel.RefreshLanguage;
             Targeting.GridPlacementSearch.ResetCompatibility();
             Targeting.GridInventoryIndex.Reset();
             ModHook.OnGameLoadedInit += Targeting.GridInventoryIndex.BeginLoad;
             ModHook.OnGameLoadedLate += Targeting.GridPlacementSearch.WarmCompatibility;
             ModHook.OnGameLoadedLate += Targeting.GridInventoryIndex.EndLoad;
-            // 每帧 / IMGUI 需要常驻组件（主菜单阶段创建，跨场景保留）。
+            // 输入与网格缓存使用跨场景的常驻组件。
             _host = new GameObject("ProbablyMouseTweaks");
             UnityEngine.Object.DontDestroyOnLoad(_host);
             _host.AddComponent<ModRuntime>();
@@ -30,6 +32,8 @@ namespace ProbablyMouseTweaks.Core
 
         public void OnDisable()
         {
+            UnityEngine.Localization.Settings.LocalizationSettings.SelectedLocaleChanged -= UI.KeyBindPanel.RefreshLanguage;
+            UI.KeyBindPanel.Disable();
             ModHook.OnGameLoadedLate -= Targeting.GridPlacementSearch.WarmCompatibility;
             ModHook.OnGameLoadedInit -= Targeting.GridInventoryIndex.BeginLoad;
             ModHook.OnGameLoadedLate -= Targeting.GridInventoryIndex.EndLoad;
@@ -38,15 +42,10 @@ namespace ProbablyMouseTweaks.Core
         }
     }
 
-    // 每帧与 IMGUI 入口（替代 MelonMod.OnUpdate / OnGUI）。
+    // 每帧处理输入和网格缓存。
     public class ModRuntime : MonoBehaviour
     {
-        // 面板控件均使用固定 Rect，无需 Unity 为每次 GUI 事件准备自动布局。
-        private void Awake() => useGUILayout = false;
-
         private void Update() => UI.KeyBindPanel.Tick();
         private void LateUpdate() => Targeting.GridInventoryIndex.Work(System.Diagnostics.Stopwatch.Frequency / 5000);
-
-        private void OnGUI() => UI.KeyBindPanel.OnGUI();
     }
 }

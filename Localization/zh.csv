@@ -1,0 +1,10 @@
+panel_title,鼠标手势
+open_settings,打开键位设置
+panel_binding,打开面板
+trigger_binding,快捷应用
+panel_tooltip,打开或关闭鼠标手势的键位面板。
+trigger_tooltip,拖拽时按此键快捷应用。默认使用鼠标右键。
+edit_hint,点击键位修改，自动保存
+cancel_hint,按 Esc 取消
+capture_prompt,请按新键…
+binding_conflict,这个键已用于另一项，请换一个键

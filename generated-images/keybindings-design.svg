@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="816" height="242" viewBox="0 0 816 242" font-family="Microsoft YaHei, sans-serif">
+  <rect width="816" height="242" fill="#202122"/>
+  <defs>
+    <g id="panel">
+      <rect x=".5" y=".5" width="379" height="209" rx="3" fill="#303033" stroke="#565659"/>
+      <path d="M1 42h378" stroke="#464649"/>
+      <text x="20" y="28" font-size="17" fill="#f0f0ee">鼠标手势</text>
+      <path d="m349 16 10 10m0-10-10 10" stroke="#bcbcbc" stroke-width="1.5"/>
+      <g font-size="15" fill="#e4e4e2"><text x="23" y="83">打开面板</text><text x="23" y="127">快捷应用</text></g>
+      <rect x="214" y="60" width="144" height="34" rx="3" fill="#484a4d"/>
+      <text x="286" y="82" text-anchor="middle" font-size="15" fill="#f0f0ee">Home</text>
+    </g>
+  </defs>
+  <g transform="translate(16,16)">
+    <use href="#panel"/>
+    <rect x="214" y="104" width="144" height="34" rx="3" fill="#484a4d"/>
+    <text x="286" y="126" text-anchor="middle" font-size="15" fill="#f0f0ee">鼠标右键</text>
+    <text x="190" y="175" text-anchor="middle" font-size="13" fill="#bcbcbc">点击键位修改，自动保存</text>
+  </g>
+  <g transform="translate(420,16)">
+    <use href="#panel"/>
+    <rect x="214" y="104" width="144" height="34" rx="3" fill="#5b5d60"/>
+    <text x="286" y="126" text-anchor="middle" font-size="15" fill="#f0f0ee">请按新键…</text>
+    <text x="190" y="175" text-anchor="middle" font-size="13" fill="#bcbcbc">按 Esc 取消</text>
+  </g>
+</svg>

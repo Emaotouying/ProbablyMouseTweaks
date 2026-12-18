@@ -4,250 +4,175 @@ using UnityEngine;
 
 namespace ProbablyMouseTweaks.UI
 {
-    // 游戏内键位设置界面（IMGUI）。
-    //
-    // 交互流程：
-    //   按 Home 呼出 / 收起面板
-    //   → 点「设置触发键」→ 画面变暗并居中提示 → 按任意键盘键或鼠标键完成设置
-    //
-    // ⚠️ 两个关键实现选择（都是踩坑后改的）：
-    //   1) 按钮点击**不依赖 GUI.Button 的返回值**，而是自己用 Input.GetMouseButtonDown(0)
-    //      + 矩形命中检测。GUI.Button 的控件 ID 由内容哈希决定，可能与其它 Mod 的 IMGUI 控件
-    //      撞 ID 导致点击被路由走（表现为"点了没反应"）。自己检测完全绕开该机制。
-    //   2) 全屏淡化不用 GUI.DrawTexture（本游戏 IL2CPP 构建已将其裁剪，调用会抛
-    //      NotSupportedException: Method unstripping failed），改用带背景的 Label + GUI.color。
     internal static class KeyBindPanel
     {
-        // 进入捕获后先忽略这么长时间，避开"点按钮"那一下的鼠标事件被当成按键。
-        private const float CaptureDelaySeconds = 0.15f;
+        private enum Binding { None, Panel, Trigger }
+        private static readonly KeyCode[] Keys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
+        private static readonly Color32 Keycap = new Color32(72, 74, 77, 255);
+        private static readonly Color32 Recording = new Color32(91, 93, 96, 255);
+        private static readonly Color32 KeyText = new Color32(240, 240, 238, 255);
+        private static string _gearId;
+        private static string _panelId;
+        private static CustomUIWindow _gear;
+        private static CustomUIWindow _panel;
+        private static Binding _capture;
+        private static bool _bindingConflict;
+        private static int _captureFrame;
+        private static int _consumedFrame = -1;
+        private static float _nextGearCheck;
 
-        // 异常最多打几条日志，避免 IMGUI 每帧刷屏。
-        private const int MaxErrorLogs = 3;
-
-        private const float PanelWidth = 380f;
-        private const float PanelHeight = 128f;
-        private const float PanelTop = 60f;   // 放在屏幕上方，避开游戏操作区
-        private const float ButtonGap = 10f;
-        private const float ButtonHeight = 32f;
-
-        private static readonly KeyCode[] AllKeys = (KeyCode[])Enum.GetValues(typeof(KeyCode));
-
-        private static GUIStyle _dimStyle;
-        private static GUIStyle _centerStyle;
-        private static GUIStyle _titleStyle;
-        private static GUIStyle _infoStyle;
-        private static int _errorLogs;
-
-        private static bool _visible;
-        private static bool _capturing;
-        private static float _captureNotBefore;
-
-        // 界面显示中或正在等待按键 —— 供右键逻辑判断，避免设置过程中误触发功能。
-        internal static bool IsBlockingInput
+        internal static void Initialize(string modId)
         {
-            get { return _visible || _capturing; }
+            _gearId = ModConfigWindow.WINDOW_ID_PREFIX + modId;
+            _panelId = modId + ".keybindings";
         }
+
+        internal static bool IsBlockingInput => _panel?.IsVisible == true ||
+            _consumedFrame == Time.frameCount || KeyBindHelper.SuppressHotkeys;
 
         internal static void Tick()
         {
-            if (_capturing)
+            if (Time.unscaledTime >= _nextGearCheck)
             {
-                CaptureTick();
+                _nextGearCheck = Time.unscaledTime + 0.15f;
+                InstallLauncher();
+            }
+            if (KeyBindHelper.SuppressHotkeys) return;
+            if (_panel?.IsVisible != true)
+            {
+                if (Input.GetKeyDown(ModSettings.SettingsKey)) Open();
                 return;
             }
-
-            if (_visible)
+            if (_capture != Binding.None)
             {
-                // 键盘路径
-                if (Input.GetKeyDown(KeyCode.Escape))
-                {
-                    Close();
-                    return;
-                }
-                if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-                {
-                    StartCapture();
-                    return;
-                }
-
-                // 鼠标路径：自行命中检测，不经 GUI.Button
-                MouseTick();
+                if (_captureFrame != Time.frameCount && Input.anyKeyDown) CaptureKey();
+                return;
             }
-
-            if (Input.GetKeyDown(ModSettings.SettingsKey))
-                _visible = !_visible;
-        }
-
-        // 捕获期间：按什么键（键盘或鼠标）都会成为要绑定的触发键。
-        private static void CaptureTick()
-        {
-            if (Time.unscaledTime < _captureNotBefore)
-                return;
-
-            if (!TryCapture(out KeyCode captured))
-                return;
-
-            ModSettings.TriggerKey = captured;
-            _capturing = false;
-        }
-
-        // 鼠标点击检测。注意 Input.mousePosition 的原点在左下、GUI 坐标原点在左上，Y 需要翻转。
-        private static void MouseTick()
-        {
-            if (!Input.GetMouseButtonDown(0))
-                return;
-
-            Vector3 mouse = Input.mousePosition;
-            var guiPoint = new Vector2(mouse.x, Screen.height - mouse.y);
-
-            if (CloseButtonRect().Contains(guiPoint))
-            {
+            if (_consumedFrame == Time.frameCount) return;
+            bool editingWithMouse = ModSettings.SettingsKey == KeyCode.Mouse0 &&
+                RectTransformUtility.RectangleContainsScreenPoint(_panel.Rect, Input.mousePosition);
+            if (Input.GetKeyDown(KeyCode.Escape) || (!editingWithMouse && Input.GetKeyDown(ModSettings.SettingsKey)))
                 Close();
+            else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+                StartCapture(Binding.Trigger);
+        }
+
+        // ModConfig has no action entry. Rebuild only this mod's content with the public UI builder.
+        private static void InstallLauncher()
+        {
+            var manager = CustomUIManager.Instance;
+            if (manager == null || _gear?.IsAlive == true) return;
+            var gear = manager.GetWindow(_gearId);
+            if (gear?.IsVisible != true) return;
+            _gear = gear;
+            CustomUIBuilder.ClearContainer(gear.ContentRoot);
+            var builder = new CustomUIBuilder(manager, gear);
+            builder.SetSize(400, 150).BeginRow(0f, TextAnchor.MiddleCenter)
+                .AddButton(ModSettings.Text("open_settings"), () => { gear.Close(); Open(); }, "launcher");
+            builder.Last.SetPreferredSize(224, 42);
+            builder.End();
+            CustomUIBuilder.RebuildLayout(gear.ContentRoot);
+        }
+
+        private static void Open()
+        {
+            var manager = CustomUIManager.Instance;
+            if (manager == null) return;
+            if (_panel?.IsVisible == true)
+            {
+                _panel.BringToFront();
                 return;
             }
-            if (SettingsButtonRect().Contains(guiPoint))
-                StartCapture();
+            var builder = manager.CreateWindow(_panelId, ModSettings.Text("panel_title"), "overlay", manager.optionUIPrefab)
+                .UseMetaPrefabs().SetSize(380, 210).Center().SetCloseOnEscape(false)
+                .OnClose(() => { _panel = null; _capture = Binding.None; _consumedFrame = Time.frameCount; });
+            builder.BeginColumn(8f, TextAnchor.MiddleCenter);
+            AddBinding(builder, "panel_binding", Binding.Panel);
+            AddBinding(builder, "trigger_binding", Binding.Trigger);
+            builder.AddLabel("", "hint").End();
+            _panel = builder.Show();
+            Refresh();
+            _consumedFrame = Time.frameCount;
         }
 
-        private static void StartCapture()
+        private static void AddBinding(CustomUIBuilder builder, string label, Binding binding)
         {
-            _capturing = true;
-            _captureNotBefore = Time.unscaledTime + CaptureDelaySeconds;
+            builder.BeginRow(12f, TextAnchor.MiddleLeft).AddLabel(ModSettings.Text(label), label).AddFlexibleSpace()
+                .AddButton("", () => StartCapture(binding), binding.ToString());
+            builder.Last.SetPreferredSize(144, 34);
+            builder.End();
         }
 
-        private static void Close()
+        internal static void RefreshLanguage(UnityEngine.Localization.Locale locale)
         {
-            _visible = false;
-            _capturing = false;
+            if (_gear?.IsAlive == true)
+                _gear.Get("launcher").SetText(ModSettings.Text("open_settings"));
+            if (_panel?.IsAlive != true) return;
+            _panel.SetTitle(ModSettings.Text("panel_title"));
+            _panel.Get("panel_binding").SetText(ModSettings.Text("panel_binding"));
+            _panel.Get("trigger_binding").SetText(ModSettings.Text("trigger_binding"));
+            Refresh();
         }
 
-        // 捕获「任意键盘键或鼠标键」。返回 false 表示本帧没有有效按键。
-        private static bool TryCapture(out KeyCode captured)
+        private static void Refresh()
         {
-            for (int i = 0; i <= 6; i++)
+            SetKeyLabel(Binding.Panel, ModSettings.SettingsKey);
+            SetKeyLabel(Binding.Trigger, ModSettings.TriggerKey);
+            string hint = _capture == Binding.None ? "edit_hint" : _bindingConflict ? "binding_conflict" : "cancel_hint";
+            _panel.Get("hint").SetText(ModSettings.Text(hint));
+        }
+
+        private static void SetKeyLabel(Binding binding, KeyCode key)
+        {
+            bool recording = binding == _capture;
+            _panel.Get(binding.ToString()).SetText(recording ? ModSettings.Text("capture_prompt") : KeyBindHelper.KeyName(key))
+                .SetImageColor(recording ? Recording : Keycap).SetTextColor(KeyText);
+        }
+
+        private static void StartCapture(Binding binding)
+        {
+            if (_consumedFrame == Time.frameCount) return;
+            _capture = binding;
+            _bindingConflict = false;
+            _captureFrame = Time.frameCount;
+            Refresh();
+        }
+
+        private static void CaptureKey()
+        {
+            if (!Input.GetKeyDown(KeyCode.Escape))
             {
-                if (Input.GetMouseButtonDown(i))
+                KeyCode key = KeyCode.None;
+                foreach (var candidate in Keys)
                 {
-                    captured = KeyCode.Mouse0 + i;
-                    return true;
+                    if (candidate != KeyCode.None && Input.GetKeyDown(candidate))
+                    {
+                        key = candidate;
+                        break;
+                    }
                 }
-            }
-
-            for (int i = 0; i < AllKeys.Length; i++)
-            {
-                KeyCode key = AllKeys[i];
-                if (key >= KeyCode.Mouse0 && key <= KeyCode.Mouse6)
-                    continue;
-                if (Input.GetKeyDown(key))
+                if (key == KeyCode.None) return;
+                if (key == (_capture == Binding.Panel ? ModSettings.TriggerKey : ModSettings.SettingsKey))
                 {
-                    captured = key;
-                    return true;
-                }
-            }
-
-            captured = KeyCode.None;
-            return false;
-        }
-
-        // ---------------------------------------------------------------- 布局
-
-        private static Rect PanelRect() =>
-            new Rect((Screen.width - PanelWidth) / 2f, PanelTop, PanelWidth, PanelHeight);
-
-        private static float ButtonWidth() => (PanelWidth - 48f - ButtonGap) / 2f;
-
-        private static Rect SettingsButtonRect()
-        {
-            Rect panel = PanelRect();
-            return new Rect(panel.x + 24f, panel.y + 80f, ButtonWidth(), ButtonHeight);
-        }
-
-        private static Rect CloseButtonRect()
-        {
-            Rect panel = PanelRect();
-            return new Rect(panel.x + 24f + ButtonWidth() + ButtonGap, panel.y + 80f,
-                ButtonWidth(), ButtonHeight);
-        }
-
-        // ---------------------------------------------------------------- 绘制
-
-        internal static void OnGUI()
-        {
-            if (!_visible && !_capturing)
-                return;
-
-            try
-            {
-                EnsureResources();
-
-                GUI.depth = -1000; // 数值越小越靠上层
-
-                if (_capturing)
-                    DrawCaptureOverlay();
-                else
-                    DrawPanel();
-            }
-            catch (Exception ex)
-            {
-                if (_errorLogs++ >= MaxErrorLogs)
+                    _bindingConflict = true;
+                    Refresh();
                     return;
-                Debug.Log("[ProbablyMouseTweaks][UI] 绘制异常(" + _errorLogs + "): " + ex);
+                }
+                if (_capture == Binding.Panel) ModSettings.SettingsKey = key;
+                else ModSettings.TriggerKey = key;
             }
+            _capture = Binding.None;
+            _consumedFrame = Time.frameCount;
+            Refresh();
         }
 
-        private static void DrawPanel()
+        private static void Close() => _panel?.Close();
+
+        internal static void Disable()
         {
-            Rect panel = PanelRect();
-            GUI.Box(panel, string.Empty);
-
-            GUI.Label(new Rect(panel.x + 24f, panel.y + 16f, PanelWidth - 48f, 26f),
-                "ProbablyMouseTweaks 键位设置", _titleStyle);
-
-            GUI.Label(new Rect(panel.x + 24f, panel.y + 46f, PanelWidth - 48f, 22f),
-                "当前触发键：" + ModSettings.TriggerKey, _infoStyle);
-
-            // 只用 GUI.Button 画外观；点击由 Tick() 里的命中检测负责，不取返回值。
-            GUI.Button(SettingsButtonRect(), "设置触发键");
-            GUI.Button(CloseButtonRect(), "关闭本面板");
-        }
-
-        private static void DrawCaptureOverlay()
-        {
-            // 用「皮肤自带的 box 纹理 + GUI.color 相乘着色」实现全屏淡化：
-            //   浅色纹理 × (0,0,0,0.72) = 纯黑、72% 不透明。
-            Color previous = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.72f);
-            GUI.Label(new Rect(0f, 0f, Screen.width, Screen.height), string.Empty, _dimStyle);
-            GUI.color = previous;
-
-            GUI.Label(new Rect(0f, Screen.height / 2f - 24f, Screen.width, 48f),
-                "按下按键或者鼠标键设置触发键位", _centerStyle);
-        }
-
-        // ---------------------------------------------------------------- 资源
-
-        private static void EnsureResources()
-        {
-            if (_centerStyle != null)
-                return;
-
-            _dimStyle = new GUIStyle(GUI.skin.box);
-
-            _centerStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = 24,
-                fontStyle = FontStyle.Bold,
-            };
-            _centerStyle.normal.textColor = Color.white;
-
-            _titleStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 18,
-                fontStyle = FontStyle.Bold,
-            };
-
-            _infoStyle = new GUIStyle(GUI.skin.label) { fontSize = 15 };
+            Close();
+            if (_gear?.IsAlive == true) _gear.Close();
+            _gear = null;
         }
     }
 }

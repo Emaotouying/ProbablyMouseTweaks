@@ -72,7 +72,7 @@ namespace ProbablyMouseTweaks.Features
         // 触发键是否刚刚按下：右键、界面未阻塞、本帧还未处理过。
         private static bool IsPressKeyHit() =>
             !UI.KeyBindPanel.IsBlockingInput
-            && ModSettings.TriggerKey == KeyCode.Mouse1
+            && ModSettings.TriggerKey == KeyBindHelper.Get(KeyBindHelper.SECONDARY_CLICK)
             && _lastPressFrame != Time.frameCount
             && IsKeyDown(ModSettings.TriggerKey);
 

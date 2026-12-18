@@ -1,0 +1,10 @@
+panel_title,Mouse Gestures
+open_settings,Open key bindings
+panel_binding,Open panel
+trigger_binding,Quick use
+panel_tooltip,Open or close the mouse gesture settings.
+trigger_tooltip,Press while dragging to use an item. Defaults to the right mouse button.
+edit_hint,Click a binding to change it. Changes save automatically.
+cancel_hint,Press Esc to cancel
+capture_prompt,Press a key…
+binding_conflict,Already assigned. Choose another key.
