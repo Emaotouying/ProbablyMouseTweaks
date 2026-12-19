@@ -1,0 +1,101 @@
+"workshopitem"
+{
+    "appid"            "4348910"
+    "publishedfileid"  "3828893176"
+    "contentfolder"    "E:/code/ProbablyMouseTweaks/dist/4.0.2/ProbablyMouseTweaks"
+    "previewfile"      "E:/code/ProbablyMouseTweaks/dist/preview.png"
+    "visibility"       "0"
+    "title"            "可能是鼠标手势 ProbablyMouseTweaks"
+    "description"      "[h1]可能是鼠标手势 / ProbablyMouseTweaks[/h1]
+
+[b]应用场景[/b]
+[list]
+[*]倒水：拖一瓶水扫过一排瓶子，一路倒过去，不用松手
+[*]切肉：拿刀扫过一堆尸体，一路切过去
+[*]工具上料：装备工具后按住左键，逐个施加
+[*]批量处理：框选一堆物品，松手一次性处理
+[*]在 UI 上操作不会误触发
+[/list]
+
+[b]用法[/b]
+左键拖拽物品时按住[b]右键[/b]（默认触发键），对光标下的目标连续交互。
+按 [b]Home[/b]，或在模组菜单点齿轮 → 打开键位设置。点击要修改的键位，再按新键，自动保存。面板快捷键和拖拽触发键都可以修改。支持中文和英文。
+
+[url=https://github.com/ZhiGeBaiShui/ProbablyMouseTweaks]GitHub 源码与问题反馈[/url]
+
+[b]安装[/b]
+[list]
+[*]Steam 创意工坊：订阅 → 模组菜单启用 → 重启游戏
+[*]手动：把 ProbablyMouseTweaks 文件夹放进游戏目录 Mods/ → 模组菜单启用 → 重启
+[/list]
+
+[b]权限[/b]
+4.0.2 的模组清单声明权限为空。
+
+[b]兼容性[/b]
+游戏版本 0.46
+
+[b]更新日志[/b]
+[list]
+[*][b]4.0.2[/b] 新增独立键位面板和中英文翻译，公开 GitHub 源码。
+[*][b]3.2.2[/b] 移除全部反射调用，改用 Harmony 字段注入 —— 模组不再申请任何能力，启用时不再弹出权限确认
+[*]修复右键触发后松开时，物品翻转没有放行
+[*][b]3.2.1[/b] 修复滴管对试剂瓶无法取液 —— 空滴管在原版是「吸取」，不属于无效交互
+[*]兼容：批量拖空瓶到水箱时不再干扰填充
+[*][b]3.2.0[/b] 交互判定改为「有效 target + 指纹」双重门禁 —— 原版执行过有效 target，或物品状态已经变化，都不再补执行
+[*]修复与酿酒拓展传输线的兼容问题：空手拖拽连接线时，连接建立后立刻被断开
+[*]修复绷带作用于玻璃碎片时生成两把玻璃刀
+[*]修复右键触发键在无效交互时仍会翻转物品方向
+[*]感谢 [b]太乙金仙孙悟空[/b] 提供的情景复现点
+[*][b]3.1.0[/b] 工具刷新增黑名单 —— 标签机（普通 + 蓝色）、放大镜、各类扫描仪不再触发按住连续施加，恢复原版「点一次用一次」
+[*]空白处按住左键仍可正常使用工具刷
+[*]感谢 [b]PotZedd[/b] 提出「把标签打印机加入黑名单」的建议，这一版按这个思路实现
+[/list]
+
+[h1]English[/h1]
+
+[b]Use cases[/b]
+[list]
+[*]Pouring: drag a bottle across a row of containers — pour into all of them, no release needed
+[*]Cutting: sweep a knife across a pile of corpses — cut them all
+[*]Tool loading: equip a tool and hold left mouse — apply it item by item
+[*]Bulk: box-select items, release once to process them
+[*]No accidental triggering while operating the UI
+[/list]
+
+[b]How to use[/b]
+Hold [b]right mouse[/b] while dragging (default trigger key) to interact continuously with the item under the cursor.
+Press [b]Home[/b] or open Key Bindings from the mod’s gear menu. Click either binding and press a new key to save it. The panel supports English and Chinese.
+
+[url=https://github.com/ZhiGeBaiShui/ProbablyMouseTweaks]Source code and issues on GitHub[/url]
+
+[b]Install[/b]
+[list]
+[*]Steam Workshop: subscribe → enable in the Mods menu → restart
+[*]Manual: put the ProbablyMouseTweaks folder into Mods/ → enable in the Mods menu → restart
+[/list]
+
+[b]Permissions[/b]
+Version 4.0.2 declares no capabilities.
+
+[b]Compatibility[/b]
+Game version 0.46
+
+[b]Changelog[/b]
+[list]
+[*][b]4.0.2[/b] Added a bilingual key-binding panel and published the source on GitHub.
+[*][b]3.2.2[/b] Removed all reflection in favour of Harmony field injection — the mod now requests no capabilities and no longer shows a permission prompt when enabling
+[*]Fixed the held item not being flipped back when releasing the trigger key without an interaction
+[*][b]3.2.1[/b] Fixed droppers being unable to draw liquid from a reagent bottle — an empty dropper draws liquid in vanilla, it is not a no-op
+[*]Compatibility: no longer interferes with batch-filling empty bottles from a water tank
+[*][b]3.2.0[/b] Interaction detection now uses two checks — the vanilla Target was actually invoked, and the item state is unchanged. Neither alone is enough to re-run the interaction
+[*]Fixed conflict with the BrewingExpansion transfer cable: drag-dropping the cable made a connection and immediately toggled it off
+[*]Fixed bandage on a glass shard producing two glass shivs
+[*]Fixed item rotation still being applied on trigger-key interactions that had no effect
+[*]Thanks to [b]太乙金仙孙悟空[/b] for the reproduction steps
+[*][b]3.1.0[/b] Tool brush blacklist — label printers (both), magnifier and all scanners no longer trigger continuous application; they use the vanilla 'click once, use once'
+[*]Holding LMB on empty space still works with the tool brush
+[*]Thanks to [b]PotZedd[/b] for suggesting the label-printer blacklist — this release follows that idea
+[/list]"
+    "changenote"       "4.0.2：新增中英文键位面板，可从 Home 或模组齿轮打开。源码与反馈：https://github.com/ZhiGeBaiShui/ProbablyMouseTweaks"
+}
