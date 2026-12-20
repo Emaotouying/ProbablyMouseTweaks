@@ -18,18 +18,31 @@ namespace ProbablyMouseTweaks.Core
         private const string Key = "blacklist";
         private static readonly List<BlacklistEntry> Entries = new List<BlacklistEntry>();
         private static string _modId;
+        private static bool _loaded;
 
-        internal static int Count => Entries.Count;
-        internal static IReadOnlyList<BlacklistEntry> Items => Entries;
+        internal static int Count { get { EnsureLoaded(); return Entries.Count; } }
+        internal static IReadOnlyList<BlacklistEntry> Items { get { EnsureLoaded(); return Entries; } }
         internal static string StorePath => string.IsNullOrEmpty(_modId) ? "" : "ModData/" + _modId + " (key: " + Key + ")";
 
         internal static void Initialize(string modId)
         {
             _modId = modId;
             Entries.Clear();
+            _loaded = false;
+        }
+
+        // 首次用到时再读盘：模组刚 Init 的时候 ModLoader 里还查不到自己，
+        // ModHelper.GetModData 会直接抛空引用，名单就永远读不出来。
+        private static void EnsureLoaded()
+        {
+            if (_loaded)
+                return;
+            _loaded = true;
+            if (string.IsNullOrEmpty(_modId))
+                return;
             try
             {
-                string raw = ModHelper.GetModData(modId, Key, "");
+                string raw = ModHelper.GetModData(_modId, Key, "");
                 if (string.IsNullOrEmpty(raw))
                     return;
                 if (raw.IndexOf('\n') >= 0)
@@ -62,6 +75,7 @@ namespace ProbablyMouseTweaks.Core
         {
             if (string.IsNullOrEmpty(identifier))
                 return false;
+            EnsureLoaded();
             for (int i = 0; i < Entries.Count; i++)
                 if (Entries[i].Id == identifier)
                     return true;
@@ -72,6 +86,7 @@ namespace ProbablyMouseTweaks.Core
         {
             if (string.IsNullOrEmpty(identifier))
                 return;
+            EnsureLoaded();
             for (int i = 0; i < Entries.Count; i++)
             {
                 if (Entries[i].Id != identifier)
@@ -87,6 +102,7 @@ namespace ProbablyMouseTweaks.Core
 
         internal static void Remove(string identifier)
         {
+            EnsureLoaded();
             for (int i = Entries.Count - 1; i >= 0; i--)
                 if (Entries[i].Id == identifier)
                     Entries.RemoveAt(i);
@@ -95,6 +111,7 @@ namespace ProbablyMouseTweaks.Core
 
         internal static void Clear()
         {
+            EnsureLoaded();
             Entries.Clear();
             Save();
         }
