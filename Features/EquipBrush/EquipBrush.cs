@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ProbablyMouseTweaks.Core;
 using ProbablyMouseTweaks.Targeting;
 using UnityEngine;
 
@@ -88,7 +89,7 @@ namespace ProbablyMouseTweaks.Features
         private static bool IsBlacklisted(GameItem item)
         {
             string id = item.identifier;
-            if (id != null && Blacklist.ContainsKey(id))
+            if (id != null && (Blacklist.ContainsKey(id) || UserBlacklist.Contains(id)))
                 return true;
 
             foreach (string key in Blacklist.Keys)
