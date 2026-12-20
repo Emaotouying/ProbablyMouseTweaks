@@ -12,7 +12,9 @@ namespace ProbablyMouseTweaks.Core
         {
             _log = new ModLog(manifest);
             UI.KeyBindPanel.Initialize(manifest.ID);
+            UI.BlacklistWindow.Initialize(manifest.ID);
             ModSettings.Initialize(manifest.ID);
+            UserBlacklist.Initialize(manifest.ID);
             _log.Log("[INIT] 初始化完成");
         }
 
@@ -45,7 +47,11 @@ namespace ProbablyMouseTweaks.Core
     // 每帧处理输入和网格缓存。
     public class ModRuntime : MonoBehaviour
     {
-        private void Update() => UI.KeyBindPanel.Tick();
+        private void Update()
+        {
+            UI.KeyBindPanel.Tick();
+            ToolPicker.Tick();
+        }
         private void LateUpdate() => Targeting.GridInventoryIndex.Work(System.Diagnostics.Stopwatch.Frequency / 5000);
     }
 }
