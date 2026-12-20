@@ -90,11 +90,15 @@ namespace ProbablyMouseTweaks.UI
                 return;
             }
             var builder = manager.CreateWindow(_panelId, ModSettings.Text("panel_title"), "overlay", manager.optionUIPrefab)
-                .UseMetaPrefabs().SetSize(380, 210).Center().SetCloseOnEscape(false)
+                .UseMetaPrefabs().SetSize(380, 250).Center().SetCloseOnEscape(false)
                 .OnClose(() => { _panel = null; _capture = Binding.None; _consumedFrame = Time.frameCount; });
             builder.BeginColumn(8f, TextAnchor.MiddleCenter);
             AddBinding(builder, "panel_binding", Binding.Panel);
             AddBinding(builder, "trigger_binding", Binding.Trigger);
+            builder.BeginRow(12f, TextAnchor.MiddleCenter);
+            builder.AddButton(ModSettings.Text("blacklist_title"), () => { Close(); BlacklistWindow.Open(); }, "blacklist_entry");
+            builder.Last.SetPreferredSize(180, 32);
+            builder.End();
             builder.AddLabel("", "hint").End();
             _panel = builder.Show();
             Refresh();
@@ -117,6 +121,7 @@ namespace ProbablyMouseTweaks.UI
             _panel.SetTitle(ModSettings.Text("panel_title"));
             _panel.Get("panel_binding").SetText(ModSettings.Text("panel_binding"));
             _panel.Get("trigger_binding").SetText(ModSettings.Text("trigger_binding"));
+            _panel.Get("blacklist_entry").SetText(ModSettings.Text("blacklist_title"));
             Refresh();
         }
 
