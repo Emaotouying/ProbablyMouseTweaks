@@ -1,4 +1,4 @@
-panel_title,Mouse Gestures
+﻿panel_title,Mouse Gestures
 open_settings,Open key bindings
 panel_binding,Open panel
 trigger_binding,Quick use
@@ -8,3 +8,9 @@ edit_hint,Click a binding to change it. Changes save automatically.
 cancel_hint,Press Esc to cancel
 capture_prompt,Press a key…
 binding_conflict,Already assigned. Choose another key.
+blacklist_clear,Clear
+blacklist_title,Blacklist
+blacklist_remove,Remove
+blacklist_close,Close
+blacklist_pick,Add
+blacklist_empty,No items yet. Click Add below.
