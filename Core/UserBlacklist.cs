@@ -16,13 +16,14 @@ namespace ProbablyMouseTweaks.Core
     internal static class UserBlacklist
     {
         private const string Key = "blacklist";
+        private const string FileName = "blacklist.txt";
         private static readonly List<BlacklistEntry> Entries = new List<BlacklistEntry>();
         private static string _modId;
         private static bool _loaded;
 
         internal static int Count { get { EnsureLoaded(); return Entries.Count; } }
         internal static IReadOnlyList<BlacklistEntry> Items { get { EnsureLoaded(); return Entries; } }
-        internal static string StorePath => string.IsNullOrEmpty(_modId) ? "" : "ModData/" + _modId + " (key: " + Key + ")";
+        internal static string StorePath => string.IsNullOrEmpty(_modId) ? "" : "ModData/" + _modId + "/" + FileName;
 
         internal static void Initialize(string modId)
         {
@@ -31,8 +32,8 @@ namespace ProbablyMouseTweaks.Core
             _loaded = false;
         }
 
-        // 首次用到时再读盘：模组刚 Init 的时候 ModLoader 里还查不到自己，
-        // ModHelper.GetModData 会直接抛空引用，名单就永远读不出来。
+        // 首次用到时才读盘。名单存成 ModData/<modId>/blacklist.txt，
+        // 不跟着存档走：换存档、读旧档都还在，重启也不会掉。
         private static void EnsureLoaded()
         {
             if (_loaded)
@@ -42,28 +43,27 @@ namespace ProbablyMouseTweaks.Core
                 return;
             try
             {
-                string raw = ModHelper.GetModData(_modId, Key, "");
+                string raw = ModHelper.ReadModDataFileText(_modId, FileName);
+                if (string.IsNullOrEmpty(raw))
+                {
+                    // 兼容最早期写在存档 ModData 里的那份（如果有）。
+                    raw = ModHelper.GetModData(_modId, Key, "");
+                }
                 if (string.IsNullOrEmpty(raw))
                     return;
-                if (raw.IndexOf('\n') >= 0)
+                // 一行一条：id\t名字。早期版本只写 id、用分号隔开，这里一并认。
+                raw = raw.Replace("\r\n", "\n").Replace('\r', '\n');
+                foreach (string line in raw.Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    foreach (string line in raw.Split('\n'))
-                    {
-                        string s = line.Trim();
-                        if (s.Length == 0)
-                            continue;
-                        int tab = s.IndexOf('\t');
-                        string id = tab >= 0 ? s.Substring(0, tab) : s;
-                        string name = tab >= 0 ? s.Substring(tab + 1) : "";
-                        AddInternal(id, name);
-                    }
+                    string s = line.Trim();
+                    if (s.Length == 0)
+                        continue;
+                    int tab = s.IndexOf('\t');
+                    string id = tab >= 0 ? s.Substring(0, tab).Trim() : s;
+                    string name = tab >= 0 ? s.Substring(tab + 1).Trim() : "";
+                    AddInternal(id, name);
                 }
-                else
-                {
-                    // 兼容早期只存 identifier、用分号分隔的格式。
-                    foreach (string part in raw.Split(';'))
-                        AddInternal(part.Trim(), "");
-                }
+                Debug.Log("[ProbablyMouseTweaks] 黑名单载入 " + Entries.Count + " 条");
             }
             catch (Exception e)
             {
@@ -132,7 +132,7 @@ namespace ProbablyMouseTweaks.Core
                 var parts = new List<string>(Entries.Count);
                 foreach (var e in Entries)
                     parts.Add(e.Id + "\t" + (e.Name ?? ""));
-                ModHelper.SetModData(_modId, Key, string.Join("\n", parts.ToArray()));
+                ModHelper.WriteModDataFileText(_modId, FileName, string.Join("\n", parts.ToArray()) + "\n");
             }
             catch (Exception e)
             {
